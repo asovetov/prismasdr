@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Призма SDR — варианты рабочего экрана</title>
+<style>
+  :root{
+    --bg: var(--background, #0b0e12);
+    --fg: var(--foreground, #e8edf3);
+    --muted: var(--muted-foreground, #8b98a8);
+    --border: var(--border, #1e2530);
+    --card: var(--card, #131820);
+    --accent: var(--accent, #58c7ff);
+    --ok:#4ade80; --warn:#fbbf24; --bad:#f87171;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none !important}
+  html,body{margin:0;padding:0;background:transparent;color:var(--fg);
+    font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .wrap{padding:0}
+  .bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 14px}
+  .bar .name{font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-size:12px;color:var(--muted)}
+  .switch{display:flex;gap:6px;margin-left:auto}
+  .switch button{background:var(--card);color:var(--fg);border:1px solid var(--border);
+    padding:7px 14px;border-radius:9px;cursor:pointer;font:inherit}
+  .switch button[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
+  .note{color:var(--muted);font-size:13px;margin:-4px 0 14px}
+  .vh{font-size:15px;margin:26px 0 2px;letter-spacing:.01em}
+  .vd{color:var(--muted);font-size:13px;margin:0 0 10px}
+
+  .app{border:1px solid var(--border);border-radius:16px;overflow:hidden;background:var(--bg)}
+  .row{display:flex;align-items:center;gap:10px}
+  .pill{background:var(--card);border:1px solid var(--border);border-radius:999px;
+    padding:6px 12px;font-size:13px;cursor:pointer;white-space:nowrap}
+  .pill.on{border-color:var(--accent);color:var(--accent)}
+  .dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:6px;background:var(--ok)}
+  .dot.warn{background:var(--warn)} .dot.bad{background:var(--bad)}
+  .freq{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:600;letter-spacing:.02em}
+  .big{font-size:26px}
+  .mode{color:var(--accent);font-weight:600;font-size:13px;letter-spacing:.08em}
+  .ghost{background:transparent;border:1px solid var(--border);border-radius:10px;
+    color:var(--fg);padding:7px 12px;cursor:pointer;font:inherit}
+  canvas{display:block;width:100%}
+  .spectrum{height:96px}
+  .water{height:300px}
+  .grid-water{height:150px}
+  .controls{border-top:1px solid var(--border);padding:10px 14px;display:flex;
+    align-items:center;gap:8px;flex-wrap:wrap;background:var(--card)}
+  .slider{display:flex;align-items:center;gap:8px;margin-left:auto}
+  input[type=range]{width:120px;accent-color:var(--accent)}
+  .rec{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--border);
+    border-radius:10px;padding:7px 12px;cursor:pointer}
+  .rec i{width:10px;height:10px;border-radius:50%;background:var(--bad);display:inline-block}
+
+  /* ---------- вариант А ---------- */
+  .a-top{padding:12px 14px;border-bottom:1px solid var(--border);display:flex;gap:10px;
+    align-items:center;flex-wrap:wrap}
+  .a-top2{padding:10px 14px;display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;
+    border-bottom:1px solid var(--border)}
+  .a-body{padding:0 0 0}
+
+  /* ---------- вариант Б ---------- */
+  .b{display:grid;grid-template-columns:260px 1fr}
+  .b-rail{border-right:1px solid var(--border);padding:10px;display:flex;
+    flex-direction:column;gap:8px;background:var(--card)}
+  .rcard{border:1px solid var(--border);border-radius:12px;padding:8px;cursor:pointer;background:var(--bg)}
+  .rcard.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+  .rcard .t{display:flex;align-items:center;justify-content:space-between;font-size:13px}
+  .rcard canvas{height:34px;margin-top:6px;border-radius:6px;background:#05070a}
+  .rcard .lvl{height:3px;border-radius:2px;background:var(--border);margin-top:6px;overflow:hidden}
+  .rcard .lvl i{display:block;height:100%;background:var(--accent);width:42%}
+  .b-main{display:flex;flex-direction:column}
+  .b-head{padding:10px 14px;display:flex;align-items:baseline;gap:12px;border-bottom:1px solid var(--border)}
+  .b-side{position:relative}
+
+  /* ---------- вариант В ---------- */
+  .c{padding:12px}
+  .c-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .c-card{border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--card);cursor:pointer}
+  .c-card.on{border-color:var(--accent)}
+  .c-card .h{display:flex;justify-content:space-between;align-items:center;padding:7px 10px;font-size:13px}
+  .c-bar{margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;
+    border:1px solid var(--border);border-radius:12px;padding:9px 12px;background:var(--card)}
+  .hint{color:var(--muted);font-size:12px;margin-top:8px}
+  .strip{display:flex;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border);overflow-x:auto}
+  .sitem{border:1px solid var(--border);border-radius:10px;padding:6px 7px;min-width:118px;cursor:pointer;background:var(--bg)}
+  .sitem{opacity:.82}
+  .sitem.on{opacity:1;border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}
+  .sitem.on .st{color:var(--accent)}
+  .sitem .st{display:flex;align-items:center;gap:5px;font-size:12px;margin-bottom:5px;white-space:nowrap}
+  .sitem .fq{margin-left:auto;color:var(--muted);font-family:ui-monospace,monospace;font-size:11px}
+  .sitem canvas{height:38px;border-radius:6px;background:#05070a}
+  @media (max-width:760px){
+    .b{grid-template-columns:1fr}
+    .b-rail{flex-direction:row;overflow:auto;border-right:none;border-bottom:1px solid var(--border)}
+    .rcard{min-width:150px}
+    .c-grid{grid-template-columns:1fr}
+    .water{height:200px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <span class="name">Призма SDR · варианты экрана</span>
+    <div class="switch" id="switch">
+      <button data-v="a" aria-pressed="true">А · приёмники сверху</button>
+      <button data-v="b" aria-pressed="false">Б · список слева</button>
+      <button data-v="c" aria-pressed="false">В · сетка водопадов</button>
+      <button data-v="d" aria-pressed="false">Г · гибрид</button>
+    </div>
+  </div>
+  <div class="note" id="note"></div>
+
+
+  <h2 class="vh" id="h-d">Вариант Г · гибрид: минимализм + мини-водопады + сетка</h2>
+  <p class="vd">Основа — первый вариант. Сверху лента приёмников с живыми мини-водопадами:
+     видно, где что происходит, и активный переключается одним нажатием. Кнопка «сетка»
+     разворачивает обзор всех водопадов сразу.</p>
+  <section id="v-d" class="app">
+    <div class="a-top">
+      <strong style="letter-spacing:.04em">Призма</strong>
+      <span class="freq big" data-freq>14.074.000</span>
+      <span class="mode" data-mode>USB</span>
+      <span class="ghost" style="margin-left:auto" data-toggle-grid>сетка</span>
+      <span class="ghost">⚙</span>
+    </div>
+    <div class="strip" data-strip>
+      <div class="sitem on" data-rc>
+        <div class="st"><span class="dot"></span>20 м<span class="fq">14.074</span></div>
+        <canvas data-mini></canvas>
+      </div>
+      <div class="sitem" data-rc>
+        <div class="st"><span class="dot"></span>40 м<span class="fq">7.074</span></div>
+        <canvas data-mini></canvas>
+      </div>
+      <div class="sitem" data-rc>
+        <div class="st"><span class="dot"></span>2 м<span class="fq">145.500</span></div>
+        <canvas data-mini></canvas>
+      </div>
+      <div class="sitem" data-rc>
+        <div class="st"><span class="dot warn"></span>вещание<span class="fq">100.100</span></div>
+        <canvas data-mini></canvas>
+      </div>
+    </div>
+    <div data-main>
+      <canvas class="spectrum" data-spectrum></canvas>
+      <canvas class="water" data-water></canvas>
+    </div>
+    <div class="c-grid" data-grid hidden style="padding:0">
+      <div class="c-card"><div class="h"><span><span class="dot"></span>20 м</span><span class="freq" style="font-size:12px">14.074.000</span></div><canvas class="grid-water" data-mini></canvas></div>
+      <div class="c-card"><div class="h"><span><span class="dot"></span>40 м</span><span class="freq" style="font-size:12px">7.074.000</span></div><canvas class="grid-water" data-mini></canvas></div>
+      <div class="c-card"><div class="h"><span><span class="dot"></span>2 м</span><span class="freq" style="font-size:12px">145.500.000</span></div><canvas class="grid-water" data-mini></canvas></div>
+      <div class="c-card"><div class="h"><span><span class="dot warn"></span>вещание</span><span class="freq" style="font-size:12px">100.100.000</span></div><canvas class="grid-water" data-mini></canvas></div>
+    </div>
+    <div class="controls">
+      <span class="pill on" data-demod>USB</span><span class="pill">LSB</span><span class="pill">AM</span>
+      <span class="pill">NFM</span><span class="pill">WFM</span><span class="pill">CW</span>
+      <span style="color:var(--muted);margin-left:10px">полоса 2,4 кГц</span>
+      <div class="slider"><input type="range" min="0" max="100" value="60"><span class="rec"><i></i>писать</span></div>
+    </div>
+  </section>
+  <h2 class="vh" id="h-a">Вариант А · приёмники строкой сверху</h2>
+  <p class="vd">Привычно и вертикально. Хорошо до четырёх-пяти свистков.</p>
+  <!-- ================= A ================= -->
+  <section id="v-a" class="app">
+    <div class="a-top">
+      <strong style="letter-spacing:.04em">Призма</strong>
+      <span class="pill on"><span class="dot"></span>20 м</span>
+      <span class="pill"><span class="dot"></span>40 м</span>
+      <span class="pill"><span class="dot"></span>2 м</span>
+      <span class="pill"><span class="dot warn"></span>вещание</span>
+      <span class="ghost" style="margin-left:auto">⚙</span>
+    </div>
+    <div class="a-top2">
+      <span class="freq big" data-freq>14.074.000</span>
+      <span class="mode" data-mode>USB</span>
+      <span class="pill">вечер</span><span class="pill">FT8</span><span class="pill">дальние</span>
+    </div>
+    <div class="a-body">
+      <canvas class="spectrum" data-spectrum></canvas>
+      <canvas class="water" data-water></canvas>
+    </div>
+    <div class="controls">
+      <span class="pill on" data-demod>USB</span><span class="pill">LSB</span><span class="pill">AM</span>
+      <span class="pill">NFM</span><span class="pill">WFM</span><span class="pill">CW</span>
+      <span style="color:var(--muted);margin-left:10px">полоса 2,4 кГц</span>
+      <div class="slider"><span style="color:var(--muted)">▁▃▅</span>
+        <input type="range" min="0" max="100" value="62"><span class="rec"><i></i>писать</span></div>
+    </div>
+  </section>
+
+  <h2 class="vh" id="h-b">Вариант Б · список приёмников слева</h2>
+  <p class="vd">У каждого свистка свой мини-водопад и уровень. Держит восемь и больше.</p>
+  <!-- ================= B ================= -->
+  <section id="v-b" class="app b">
+    <aside class="b-rail">
+      <div class="row" style="justify-content:space-between;font-size:12px;color:var(--muted)">
+        <span>ПРИЁМНИКИ</span><span>4</span>
+      </div>
+      <div class="rcard on" data-rc><div class="t"><span><span class="dot"></span>20 м</span><span style="color:var(--muted)">14.074</span></div>
+        <canvas data-mini></canvas><div class="lvl"><i></i></div></div>
+      <div class="rcard" data-rc><div class="t"><span><span class="dot"></span>40 м</span><span style="color:var(--muted)">7.074</span></div>
+        <canvas data-mini></canvas><div class="lvl"><i style="width:63%"></i></div></div>
+      <div class="rcard" data-rc><div class="t"><span><span class="dot"></span>2 м</span><span style="color:var(--muted)">145.500</span></div>
+        <canvas data-mini></canvas><div class="lvl"><i style="width:28%"></i></div></div>
+      <div class="rcard" data-rc><div class="t"><span><span class="dot warn"></span>вещание</span><span style="color:var(--muted)">100.0</span></div>
+        <canvas data-mini></canvas><div class="lvl"><i style="width:81%"></i></div></div>
+      <div style="margin-top:auto;display:flex;gap:6px">
+        <span class="ghost" style="flex:1;text-align:center">⚙ настройки</span>
+      </div>
+    </aside>
+    <div class="b-main">
+      <div class="b-head">
+        <span class="freq big" data-freq>14.074.000</span>
+        <span class="mode" data-mode>USB</span>
+        <span class="pill">FT8</span><span class="pill">вечер</span>
+        <span class="ghost" style="margin-left:auto">панель ▸</span>
+      </div>
+      <canvas class="spectrum" data-spectrum></canvas>
+      <canvas class="water" data-water></canvas>
+      <div class="controls">
+        <span class="pill on" data-demod>USB</span><span class="pill">LSB</span><span class="pill">AM</span>
+        <span class="pill">NFM</span><span class="pill">WFM</span><span class="pill">CW</span>
+        <span style="color:var(--muted);margin-left:10px">2,4 кГц</span>
+        <div class="slider"><input type="range" min="0" max="100" value="55"><span class="rec"><i></i>писать</span></div>
+      </div>
+    </div>
+  </section>
+
+  <h2 class="vh" id="h-c">Вариант В · сетка водопадов</h2>
+  <p class="vd">Видно все диапазоны разом, главный разворачивается по щелчку.</p>
+  <!-- ================= C ================= -->
+  <section id="v-c" class="app c">
+    <div class="row" style="margin-bottom:10px">
+      <strong style="letter-spacing:.04em">Призма</strong>
+      <span class="freq" data-freq>14.074.000</span>
+      <span class="mode" data-mode>USB</span>
+      <span class="ghost" style="margin-left:auto">⚙</span>
+    </div>
+    <div class="c-grid">
+      <div class="c-card on" data-rc>
+        <div class="h"><span><span class="dot"></span>20 м</span><span class="freq" style="font-size:12px">14.074.000</span></div>
+        <canvas class="grid-water" data-mini></canvas>
+      </div>
+      <div class="c-card" data-rc>
+        <div class="h"><span><span class="dot"></span>40 м</span><span class="freq" style="font-size:12px">7.074.000</span></div>
+        <canvas class="grid-water" data-mini></canvas>
+      </div>
+      <div class="c-card" data-rc>
+        <div class="h"><span><span class="dot"></span>2 м</span><span class="freq" style="font-size:12px">145.500.000</span></div>
+        <canvas class="grid-water" data-mini></canvas>
+      </div>
+      <div class="c-card" data-rc>
+        <div class="h"><span><span class="dot warn"></span>вещание</span><span class="freq" style="font-size:12px">100.100.000</span></div>
+        <canvas class="grid-water" data-mini></canvas>
+      </div>
+    </div>
+    <div class="c-bar">
+      <span class="pill on" data-demod>USB</span><span class="pill">LSB</span><span class="pill">AM</span>
+      <span class="pill">NFM</span><span class="pill">WFM</span>
+      <div class="slider"><input type="range" min="0" max="100" value="58"><span class="rec"><i></i>писать</span></div>
+    </div>
+    <div class="hint">Щёлкни по карточке — она станет главной, остальные останутся на виду.</div>
+  </section>
+</div>
+
+<script>
+(function(){
+  const NOTES = {
+    a:'Вариант А — приёмники строкой сверху. Привычно, всё вертикально, хорошо до четырёх-пяти свистков.',
+    b:'Вариант Б — приёмники списком слева, у каждого живой мини-водопад и уровень. Держит восемь и больше без тесноты.',
+    c:'Вариант В — сетка водопадов: видно все диапазоны сразу, главный разворачивается по щелчку.',
+    d:'Вариант Г — гибрид: минимализм первого, лента мини-водопадов второго, обзор сеткой третьего.'
+  };
+  document.getElementById('note').textContent = NOTES.a;
+
+  // ---------- общий движок отрисовки ----------
+  const BINS = 480;
+  function makeState(){
+    return { data:new Float32Array(BINS), phase:0, hits:[] };
+  }
+  function seed(st){
+    st.hits = [];
+    for(let i=0;i<5;i++) st.hits.push({p:0.12+Math.random()*0.76, w:2+Math.random()*7, a:0.45+Math.random()*0.5});
+  }
+  function step(st){
+    st.phase += 0.06;
+    for(let i=0;i<BINS;i++){
+      let v = -88 + (Math.random()*7);
+      for(const h of st.hits){
+        const d = (i/BINS - h.p);
+        v += h.a*34*Math.exp(-(d*d)/(2*Math.pow(h.w/BINS,2)));
+      }
+      v += 3.2*Math.sin(i*0.05 + st.phase*2.1) + 1.6*Math.sin(i*0.013 - st.phase);
+      st.data[i] = st.data[i]*0.72 + v*0.28;
+    }
+  }
+  function color(db){
+    const t = Math.max(0, Math.min(1, (db + 105) / 55));
+    const r = Math.min(255, Math.max(0, (t*2.2-0.9)*255));
+    const g = Math.min(255, Math.max(0, (t*1.9-0.35)*255));
+    const b = Math.min(255, Math.max(0, (t<0.55 ? t*1.9 : 1.15-t*1.3)*255));
+    return [r,g,b];
+  }
+
+  function initSpectrum(canvas, st){
+    const ctx = canvas.getContext('2d');
+    function draw(){
+      const w = canvas.width, h = canvas.height;
+      ctx.clearRect(0,0,w,h);
+      ctx.beginPath();
+      for(let x=0;x<w;x++){
+        const i = Math.floor(x/BINS*w);
+        const y = h - ((st.data[x% BINS] + 100)/70)*h;
+        x? ctx.lineTo(x,y) : ctx.moveTo(x,y);
+      }
+      const g = ctx.createLinearGradient(0,0,0,h);
+      g.addColorStop(0,'rgba(88,199,255,.55)');
+      g.addColorStop(1,'rgba(88,199,255,0)');
+      ctx.lineTo(w,h); ctx.lineTo(0,h); ctx.closePath();
+      ctx.fillStyle=g; ctx.fill();
+      ctx.beginPath();
+      for(let x=0;x<w;x++){
+        const y = h - ((st.data[x] + 100)/70)*h;
+        x? ctx.lineTo(x,y) : ctx.moveTo(x,y);
+      }
+      ctx.strokeStyle='rgba(150,225,255,.9)'; ctx.lineWidth=1.4; ctx.stroke();
+    }
+    return draw;
+  }
+
+  function initWater(canvas, st, cfg){
+    const ctx = canvas.getContext('2d');
+    let img = null, warm = false;
+    return function draw(){
+      const w = canvas.width, h = canvas.height;
+      if(!img || img.width!==w || img.height!==h){ img = ctx.createImageData(w,h); warm = false; }
+      const d = img.data;
+      if(!warm){
+        // заполняем историю сразу, чтобы водопад не рос из пустоты
+        for(let y=0;y<h;y++){
+          const k = y/h;
+          for(let x=0;x<w;x++){
+            const i = Math.floor(x/w*BINS);
+            const db = st.data[i] - 6 + Math.sin(x*0.02 + y*0.35)*1.4 + Math.random()*1.6 - (1-k)*2;
+            const c = color(db);
+            const o = (y*w+x)*4;
+            d[o]=c[0]; d[o+1]=c[1]; d[o+2]=c[2]; d[o+3]=255;
+          }
+        }
+        warm = true;
+      }
+      // сдвиг вверх на строку
+      d.copyWithin(0, w*4);
+      const row = (h-1)*w*4;
+      for(let x=0;x<w;x++){
+        const i = Math.floor(x/w*BINS);
+        const c = color(st.data[i]);
+        d[row+x*4]=c[0]; d[row+x*4+1]=c[1]; d[row+x*4+2]=c[2]; d[row+x*4+3]=255;
+      }
+      ctx.putImageData(img,0,0);
+      // полоса приёма
+      const x0 = w*0.44, x1 = w*0.5;
+      ctx.fillStyle='rgba(255,255,255,.05)'; ctx.fillRect(x0,0,x1-x0,h);
+      ctx.strokeStyle='rgba(255,255,255,.8)'; ctx.lineWidth=1;
+      ctx.beginPath(); ctx.moveTo(x0,0); ctx.lineTo(x0,h); ctx.moveTo(x1,0); ctx.lineTo(x1,h); ctx.stroke();
+      ctx.fillStyle='rgba(255,255,255,.95)';
+      ctx.fillRect(x0-6,0,12,3); ctx.fillRect(x1-6,0,12,3);
+      ctx.fillRect(x0-6,h-3,12,3); ctx.fillRect(x1-6,h-3,12,3);
+      // частотная ось
+      if(cfg){
+        const dpr = w / canvas.getBoundingClientRect().width;
+        const left = cfg.centerKHz - cfg.spanKHz/2;
+        ctx.font = `${Math.round(10*dpr)}px system-ui, sans-serif`;
+        ctx.textBaseline = 'bottom';
+        for(let k=0;k<=4;k++){
+          const px = (k/4)*w;
+          ctx.fillStyle='rgba(255,255,255,.18)';
+          ctx.fillRect(px, h - 1, 1, 8*dpr);
+          const hz = left + cfg.spanKHz*(k/4);
+          const label = (hz/1000).toFixed(3);
+          ctx.fillStyle='rgba(255,255,255,.7)';
+          const tw = ctx.measureText(label).width;
+          const tx = Math.min(w - tw - 2*dpr, Math.max(2*dpr, px + 3*dpr));
+          ctx.fillText(label, tx, h - 2*dpr);
+        }
+      }
+    };
+  }
+
+  function resize(canvas){
+    const r = canvas.getBoundingClientRect();
+    const dpr = Math.min(devicePixelRatio||1, 2);
+    canvas.width = Math.max(1, Math.floor(r.width*dpr));
+    canvas.height = Math.max(1, Math.floor(r.height*dpr));
+  }
+
+  // ---------- экземпляры ----------
+  const views = [];
+  function bind(section, opts){
+    const st = makeState(); seed(st);
+    const spect = section.querySelector('[data-spectrum]');
+    const water = section.querySelector('[data-water]');
+    const minis = [...section.querySelectorAll('[data-mini]')];
+    const miniStates = minis.map(()=>{ const s=makeState(); seed(s); return s; });
+    for(let i=0;i<50;i++){ step(st); miniStates.forEach(step); }
+    let drawS = null, drawW = null, drawM = [];
+    const mainCfg = { centerKHz: 14074, spanKHz: 200 };
+    function relayout(){
+      if(spect){ resize(spect); drawS = initSpectrum(spect, st); }
+      if(water){ resize(water); drawW = initWater(water, st, mainCfg); }
+      drawM = minis.map((c,i)=>{ resize(c); return initWater(c, miniStates[i], null); });
+    }
+    relayout();
+    window.addEventListener('resize', relayout);
+    views.push({ tick(){
+      step(st);
+      miniStates.forEach(step);
+      if(drawS) drawS();
+      if(drawW) drawW();
+      drawM.forEach(f=>f());
+    }});
+
+    // настройка щелчком
+    const waterEl = water || minis[0];
+    if(waterEl){
+      waterEl.addEventListener('click', e=>{
+        const r = waterEl.getBoundingClientRect();
+        const p = (e.clientX - r.left) / r.width;
+        seed(st);
+        st.hits.sort((x,y)=>Math.abs(x.p-p)-Math.abs(y.p-p));
+        st.hits[0].p = Math.min(.95, Math.max(.05, p));
+      });
+    }
+  }
+
+  bind(document.getElementById('v-a'));
+  bind(document.getElementById('v-b'));
+  bind(document.getElementById('v-c'));
+  bind(document.getElementById('v-d'));
+
+  // выбор варианта
+  const sw = document.getElementById('switch');
+  sw.addEventListener('click', e=>{
+    const b = e.target.closest('button[data-v]');
+    if(!b) return;
+    const v = b.dataset.v;
+    sw.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed', String(x===b)));
+    document.getElementById('h-'+v).scrollIntoView({behavior:'smooth', block:'start'});
+  });
+
+  // переключение режимов в панели
+  document.querySelectorAll('[data-demod]').forEach(el=>{
+    el.parentElement.addEventListener('click', e=>{
+      const p = e.target.closest('.pill'); if(!p) return;
+      [...el.parentElement.querySelectorAll('.pill')].forEach(x=>x.classList.remove('on'));
+      p.classList.add('on');
+      const sec = el.closest('section');
+      sec.querySelectorAll('[data-mode]').forEach(m=>m.textContent = p.textContent.trim());
+    });
+  });
+
+  // переключение обзора сеткой
+  document.querySelectorAll('[data-toggle-grid]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const sec = btn.closest('section');
+      const grid = sec.querySelector('[data-grid]');
+      const main = sec.querySelector('[data-main]');
+      const on = grid.hasAttribute('hidden');
+      if(on){ grid.removeAttribute('hidden'); main.setAttribute('hidden',''); btn.classList.add('on'); }
+      else { grid.setAttribute('hidden',''); main.removeAttribute('hidden'); btn.classList.remove('on'); }
+      window.dispatchEvent(new Event('resize'));
+    });
+  });
+
+  // карточки приёмников
+  document.querySelectorAll('[data-rc]').forEach(rc=>{
+    rc.addEventListener('click', ()=>{
+      rc.parentElement.querySelectorAll('[data-rc]').forEach(x=>x.classList.remove('on'));
+      rc.classList.add('on');
+    });
+  });
+
+  setInterval(()=>views.forEach(v=>v.tick()), 110);
+})();
+</script>
+</body>
+</html>
