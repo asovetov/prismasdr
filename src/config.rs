@@ -120,6 +120,71 @@ impl DecoderEntry {
     }
 }
 
+/// Готовая настройка: кнопка в нижней ленте.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Preset {
+    pub name: String,
+    /// частота в герцах
+    pub hz: u32,
+    /// режим: USB, LSB, AM, NFM, WFM, CW
+    #[serde(default = "default_preset_mode")]
+    pub mode: String,
+    #[serde(default = "default_low")]
+    pub low_hz: f32,
+    #[serde(default = "default_high")]
+    pub high_hz: f32,
+}
+
+fn default_preset_mode() -> String {
+    "USB".into()
+}
+fn default_low() -> f32 {
+    200.0
+}
+fn default_high() -> f32 {
+    2800.0
+}
+
+fn preset(name: &str, mhz: f64, mode: &str, low: f32, high: f32) -> Preset {
+    Preset {
+        name: name.into(),
+        hz: (mhz * 1e6) as u32,
+        mode: mode.into(),
+        low_hz: low,
+        high_hz: high,
+    }
+}
+
+/// Что стоит в ленте по умолчанию: любительские диапазоны, авиация, море,
+/// железная дорога, CB и прочее, что реально слышно в России.
+fn default_presets() -> Vec<Preset> {
+    vec![
+        preset("160 м", 1.840, "LSB", -2800.0, -200.0),
+        preset("80 м", 3.650, "LSB", -2800.0, -200.0),
+        preset("40 м FT8", 7.074, "USB", 200.0, 2800.0),
+        preset("30 м FT8", 10.136, "USB", 200.0, 2800.0),
+        preset("20 м FT8", 14.074, "USB", 200.0, 2800.0),
+        preset("17 м", 18.100, "USB", 200.0, 2800.0),
+        preset("15 м", 21.074, "USB", 200.0, 2800.0),
+        preset("12 м", 24.915, "USB", 200.0, 2800.0),
+        preset("10 м", 28.074, "USB", 200.0, 2800.0),
+        preset("6 м", 50.150, "USB", 200.0, 2800.0),
+        preset("2 м", 145.500, "NFM", -6000.0, 6000.0),
+        preset("70 см", 433.500, "NFM", -6000.0, 6000.0),
+        preset("APRS", 144.800, "NFM", -6000.0, 6000.0),
+        preset("авиа 121.5", 121.500, "AM", -8000.0, 8000.0),
+        preset("авиа круг", 124.000, "AM", -8000.0, 8000.0),
+        preset("море 16", 156.800, "NFM", -8000.0, 8000.0),
+        preset("ЖД", 151.725, "NFM", -6000.0, 6000.0),
+        preset("CB 15", 27.135, "AM", -6000.0, 6000.0),
+        preset("пейджинг", 466.075, "NFM", -6000.0, 6000.0),
+        preset("вещание", 100.000, "WFM", -100000.0, 100000.0),
+        preset("UVB-76", 4.625, "USB", -2800.0, -200.0),
+        preset("время RWM", 4.996, "AM", -5000.0, 5000.0),
+        preset("ISM 433", 433.920, "NFM", -6000.0, 6000.0),
+    ]
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     #[serde(default)]
@@ -142,6 +207,8 @@ pub struct AppConfig {
     pub receivers: Vec<RxConfig>,
     #[serde(default = "default_decoders")]
     pub decoders: Vec<DecoderEntry>,
+    #[serde(default = "default_presets")]
+    pub presets: Vec<Preset>,
 }
 
 fn default_decoders() -> Vec<DecoderEntry> {
@@ -166,6 +233,7 @@ impl Default for AppConfig {
             listeners_can_tune: false,
             receivers: vec![RxConfig::default()],
             decoders: default_decoders(),
+            presets: default_presets(),
         }
     }
 }

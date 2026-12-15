@@ -183,15 +183,17 @@ impl Device {
             if rate > 0 {
                 rtlsdr_set_sample_rate(self.raw, rate);
             }
-            rtlsdr_reset_buffer(self.raw);
+            // reset_buffer здесь не нужен: его делает сам librtlsdr при запуске
+            // потока, а лишний сброс перед настройкой мешает записям в тюнер
 
-            let mut rc = rtlsdr_set_center_freq(self.raw, hz);
-            if rc != 0 {
-                // одна повторная попытка: больше нельзя, каждый отказ
-                // ухудшает состояние чипа
-                std::thread::sleep(std::time::Duration::from_millis(120));
-                rtlsdr_set_sample_rate(self.raw, rtlsdr_get_sample_rate(self.raw));
+            let mut rc = -1;
+            for attempt in 0..3 {
                 rc = rtlsdr_set_center_freq(self.raw, hz);
+                if rc == 0 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100 + attempt * 150));
+                rtlsdr_set_sample_rate(self.raw, rtlsdr_get_sample_rate(self.raw));
             }
             if rc != 0 {
                 return Err(format!("тюнер не принял {:.3} МГц", hz as f64 / 1e6));

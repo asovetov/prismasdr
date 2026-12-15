@@ -40,6 +40,11 @@
   #audioBtn.on{border-color:var(--accent);color:var(--accent)}
   .msg{color:var(--muted);font-size:12px;margin-left:auto;max-width:46%;text-align:right}
   .msg.bad{color:#f87171}
+  .presets{display:flex;gap:6px;overflow-x:auto;padding:6px 12px 2px;scrollbar-width:thin}
+  .presets button{background:var(--card);border:1px solid var(--border);color:var(--fg);
+    border-radius:8px;padding:4px 9px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
+  .presets button:hover{border-color:var(--accent);color:var(--accent)}
+  .presets button.on{border-color:var(--accent);color:var(--accent)}
   .band{position:relative;border-top:1px solid var(--border);background:var(--panel)}
   #band{height:52px;cursor:ew-resize}
 
@@ -169,6 +174,8 @@
   <div class="band">
     <canvas id="band"></canvas>
   </div>
+
+  <div class="presets" id="presets"></div>
 
   <footer>
     <div class="tune">
@@ -851,6 +858,45 @@ band.addEventListener('wheel', e=>{
 band.addEventListener('pointerup', bandRelease);
 band.addEventListener('pointercancel', bandRelease);
 band.addEventListener('pointerleave', e=>{ if ((e.buttons & 1) === 0) bandRelease(e); });
+
+// Предустановки: кнопки внизу. Частота, режим и полоса одним нажатием.
+let presets = [];
+
+function applyPreset(p){
+  mode = p.mode || 'USB';
+  const ms = document.getElementById('modeSel');
+  if (ms) ms.value = mode;
+  if (typeof modeLabel !== 'undefined' && modeLabel) modeLabel.textContent = mode;
+  document.getElementById('bwLow').value = p.low_hz;
+  document.getElementById('bwHigh').value = p.high_hz;
+  pushFilter();
+  offsetHz = 0;
+  tune(p.hz);
+  if (typeof freqEl !== 'undefined' && freqEl) freqEl.textContent = fmt(p.hz);
+  sendControl();
+  document.querySelectorAll('#presets button').forEach(b=>b.classList.remove('on'));
+  const btn = document.querySelector(`#presets button[data-hz="${p.hz}"]`);
+  if (btn) btn.classList.add('on');
+}
+
+function renderPresets(){
+  const box = document.getElementById('presets');
+  if (!box) return;
+  box.innerHTML = '';
+  presets.forEach(p=>{
+    const b = document.createElement('button');
+    b.textContent = `${p.name} · ${(p.hz/1e6).toFixed(3)}`;
+    b.dataset.hz = p.hz;
+    b.title = `${p.mode}, ${p.low_hz}…${p.high_hz} Гц`;
+    b.addEventListener('click', ()=> applyPreset(p));
+    box.appendChild(b);
+  });
+}
+
+fetch('api/presets').then(r=>r.json()).then(list=>{
+  presets = list || [];
+  renderPresets();
+}).catch(()=>{});
 
 // звук
 let actx = null, node = null;

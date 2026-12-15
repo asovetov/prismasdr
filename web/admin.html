@@ -100,6 +100,16 @@
   </section>
 
   <section>
+    <h2>Диапазоны в ленте</h2>
+    <div class="hint">По строке на кнопку: имя; частота в МГц; режим; нижняя граница; верхняя граница.
+      Например: <code>2 м; 145.500; NFM; -6000; 6000</code></div>
+    <textarea id="presetsText" rows="14" spellcheck="false"
+      style="width:100%;margin-top:10px;background:var(--card);color:var(--fg);
+             border:1px solid var(--border);border-radius:8px;padding:10px;
+             font-family:ui-monospace,monospace;font-size:12px"></textarea>
+  </section>
+
+  <section>
     <h2>Декодеры</h2>
     <div class="hint">Включаются, когда приёмник настроен на их частоту. APRS и
       пейджинг разбираются своим кодом, FT8 — внешней программой.</div>
@@ -186,6 +196,25 @@ function decoderCard(d, i){
   return div;
 }
 
+function presetsToText(list){
+  return (list || []).map(p =>
+    `${p.name}; ${(p.hz/1e6).toFixed(3)}; ${p.mode || 'USB'}; ${p.low_hz}; ${p.high_hz}`
+  ).join('\n');
+}
+
+function textToPresets(text){
+  return text.split('\n').map(line => line.trim()).filter(Boolean).map(line => {
+    const [name, mhz, mode, low, high] = line.split(';').map(x => (x || '').trim());
+    return {
+      name: name || 'без имени',
+      hz: Math.round(parseFloat(mhz) * 1e6) || 0,
+      mode: (mode || 'USB').toUpperCase(),
+      low_hz: parseFloat(low),
+      high_hz: parseFloat(high),
+    };
+  }).filter(p => p.hz > 0);
+}
+
 function fill(){
   document.getElementById('access').value = state.config.access;
   document.getElementById('theme').value = state.config.theme;
@@ -199,6 +228,8 @@ function fill(){
   state.config.receivers.forEach((cfg, i) => {
     box.appendChild(rxCard(cfg, state.receivers[i], i));
   });
+
+  document.getElementById('presetsText').value = presetsToText(state.config.presets);
 
   const dbox = document.getElementById('decoders');
   dbox.innerHTML = '';
@@ -239,6 +270,7 @@ function collect(){
     lon: lon === '' ? null : parseFloat(lon),
     receivers,
     decoders,
+    presets: textToPresets(document.getElementById('presetsText').value),
   };
 }
 

@@ -248,6 +248,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/tune", post(api_tune))
         .route("/api/aircraft", get(api_aircraft))
         .route("/api/heard", get(api_heard))
+        .route("/api/presets", get(api_presets))
         .route("/api/where", get(api_where))
         .route("/api/admin/config", get(api_admin_get).post(api_admin_set))
         .route("/api/admin/state", get(api_admin_state))
@@ -382,6 +383,11 @@ async fn api_heard(State(app): State<App>) -> impl IntoResponse {
     Json(list)
 }
 
+async fn api_presets(State(app): State<App>) -> impl IntoResponse {
+    let cfg = app.config.lock().unwrap();
+    Json(cfg.presets.clone())
+}
+
 async fn api_where(State(app): State<App>) -> impl IntoResponse {
     let cfg = app.config.lock().unwrap().clone();
     Json(serde_json::json!({ "lat": cfg.lat, "lon": cfg.lon, "theme": cfg.theme }))
@@ -415,7 +421,9 @@ async fn api_tune(State(app): State<App>, Json(req): Json<TuneIn>) -> impl IntoR
 
         // Дожидаемся, пока тюнер действительно встанет. Ответ «ок» без проверки
         // скрывал отказ, и интерфейс показывал старую частоту как новую.
-        for _ in 0..30 {
+        // до шести секунд: сюда же укладывается переоткрытие устройства,
+        // которым мы лечим отказ тюнера
+        for _ in 0..120 {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
             let got = rx.status.center_hz.load(Ordering::Relaxed);
             if (got as i64 - hz as i64).abs() <= 1000 {
@@ -894,6 +902,20 @@ fn run_hardware(
             }
             if let Some(hz) = pending_center.take() {
                 status.wanted_hz.store(hz, Ordering::Relaxed);
+                // Перестройку делаем только на остановленном потоке: команды
+                // тюнеру по I2C конфликтуют с чтением USB, из-за чего записи
+                // в R828D отваливаются и чип перестаёт отвечать. rtl_fm,
+                // который так не делает, те же частоты переключает спокойно.
+                dev.stop();
+                if !dev.wait_stopped(std::time::Duration::from_secs(3)) {
+                    warn!("поток не встал за 3 с, перестройку пропускаю");
+                    last_apply = std::time::Instant::now();
+                    continue;
+                }
+                // чипу нужно время остыть после остановки потока: без паузы
+                // первые записи по I2C отваливаются
+                std::thread::sleep(std::time::Duration::from_millis(150));
+
                 match dev.set_center(hz) {
                     Ok(got) => {
                         status.center_hz.store(got, Ordering::Relaxed);
@@ -901,14 +923,17 @@ fn run_hardware(
                         info!("приёмник #{id}: {got} Гц");
                     }
                     Err(reason) => {
+                        // Тюнер изредка отказывает. Повторять на живом потоке
+                        // бесполезно, а закрыть и открыть устройство заново —
+                        // помогает: при открытии чип инициализируется с нуля.
+                        // Частоту не теряем, она лежит в wanted_hz.
                         *status.last_error.lock().unwrap() = reason.clone();
                         warn!("перестройка отклонена: {reason}");
-                        // После неудачной настройки R828D может зависнуть и не
-                        // брать вообще ничего. Лечится только переоткрытием
-                        // устройства, поэтому выходим из потока и начинаем заново.
-                        break Err(anyhow::anyhow!("тюнер завис: {reason}"));
+                        break Err(anyhow::anyhow!("переоткрываю тюнер: {reason}"));
                     }
                 }
+                rx = start_stream(dev.clone());
+                last_data = std::time::Instant::now();
                 last_apply = std::time::Instant::now();
             }
         }
