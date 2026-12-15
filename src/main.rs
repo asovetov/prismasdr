@@ -831,6 +831,7 @@ fn run_hardware(
                 let frame = Arc::new(dsp::pack_frame(
                     id,
                     status.center_hz.load(Ordering::Relaxed),
+                    status.rate_hz.load(Ordering::Relaxed),
                     bins,
                 ));
                 let _ = frames.send(frame);
@@ -895,6 +896,7 @@ fn run_demo(
         let frame = Arc::new(dsp::pack_frame(
             id,
             status.center_hz.load(Ordering::Relaxed),
+            status.rate_hz.load(Ordering::Relaxed),
             bins,
         ));
         let _ = frames.send(frame);

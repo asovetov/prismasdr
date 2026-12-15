@@ -194,6 +194,10 @@ let audioOn = false;
 // вид внутри захваченной полосы: колесо — зум, с Shift — сдвиг
 let zoom = 1;
 let viewCenter = 0;
+// Частота, на которой стоит центр экрана. Она не едет за прибором: когда
+// крутишь шкалу диапазона, захваченная полоса уезжает по экрану, а не
+// остаётся висеть на месте — иначе кажется, что ничего не происходит.
+let anchor = 0;
 
 const sctx = spectrum.getContext('2d');
 const wctx = water.getContext('2d');
@@ -208,17 +212,23 @@ function viewSpan(){
 }
 
 /// Частота в точке холста.
+function displayCenter(){
+  const rx = cur();
+  if (!rx) return 0;
+  return anchor || rx.center;
+}
+
 function xToHz(x, w){
   const rx = cur();
   if (!rx) return 0;
-  return rx.center + viewCenter + (x - w / 2) / w * viewSpan();
+  return displayCenter() + viewCenter + (x - w / 2) / w * viewSpan();
 }
 
 /// Точка холста для частоты.
 function hzToX(hz, w){
   const rx = cur();
   if (!rx) return 0;
-  return (hz - rx.center - viewCenter) / viewSpan() * w + w / 2;
+  return (hz - displayCenter() - viewCenter) / viewSpan() * w + w / 2;
 }
 
 /// Значение в точке: соседние бины смешиваются, чтобы при зуме не было
@@ -463,12 +473,23 @@ ws.onmessage = (ev) => {
   const dv = new DataView(ev.data);
   const id = buf[1];
   const center = dv.getUint32(2, true);
-  const n = dv.getUint16(6, true);
+  const frameRate = dv.getUint32(6, true);
+  const n = dv.getUint16(10, true);
 
   const rx = receivers.find(r=>r.id === id);
   if (!rx) return;
   rx.center = center;
-  for (let i=0;i<n;i++) rx.spec[i] = buf[9+i] / 255 * 80 - 100;
+  if (!anchor) anchor = center;
+  // если прибор ушёл дальше половины полосы — переставляем центр экрана,
+  // иначе захваченная полоса уедет за край
+  if (Math.abs(center - anchor) > rx.rate * 0.45) anchor = center;
+  // частота дискретизации приходит с каждым кадром: после зума она меняется,
+  // и устаревшее значение растягивало бы картинку на неверную полосу
+  if (frameRate > 0 && frameRate !== rx.rate) {
+    rx.rate = frameRate;
+    if (rx === cur()) updateHeader();
+  }
+  for (let i=0;i<n;i++) rx.spec[i] = buf[11+i] / 255 * 80 - 100;
 
   const fq = rx.item.querySelector('.fq');
   if (fq) fq.textContent = (center/1e6).toFixed(3);
@@ -520,9 +541,14 @@ function tune(hz){
 function tuneFromCanvas(canvas, e){
   const rx = cur(); if (!rx) return;
   const r = canvas.getBoundingClientRect();
-  offsetHz = xToHz(e.clientX - r.left, r.width) - rx.center;
+  const hz = xToHz(e.clientX - r.left, r.width);
+  offsetHz = hz - rx.center;
   if (Math.abs(offsetHz) > rx.rate / 2) {
-    showMsg('эта частота за пределами полосы — двигай окно полосой внизу', true);
+    // щёлкнули за пределами захваченной полосы: переставляем прибор сюда,
+    // а центр экрана оставляем на частоте щелчка
+    anchor = hz;
+    offsetHz = 0;
+    tune(hz);
     return;
   }
   freqEl.textContent = fmt(rx.center + offsetHz);
@@ -611,6 +637,7 @@ function onWheel(e){
   }
   zoom = FULL_RATE / pick;
   viewCenter = 0;
+  anchor = rx.center;
   if (ws.readyState === 1) ws.send(JSON.stringify({cmd: 'rate', hz: pick}));
   showMsg(`полоса захвата ${(pick/1e6).toFixed(3)} МГц, ${Math.round(pick/2048)} Гц на бин`, false);
   setTimeout(refreshStatus, 600);
@@ -644,6 +671,7 @@ water.addEventListener('wheel', onWheel, {passive:false});
 water.addEventListener('dblclick', ()=>{
   zoom = 1;
   viewCenter = 0;
+  anchor = cur() ? cur().center : 0;
   if (ws.readyState === 1) ws.send(JSON.stringify({cmd: 'rate', hz: FULL_RATE}));
   showMsg(`полоса захвата ${(FULL_RATE/1e6).toFixed(2)} МГц`, false);
   setTimeout(refreshStatus, 600);
@@ -738,16 +766,14 @@ function bandRelease(e){
 band.addEventListener('wheel', e=>{
   const rx = cur(); if (!rx) return;
   e.preventDefault();
-  const w = band.width;
-  const cx = bandX(rx.center);
-  // шаг в пикселях шкалы: с Shift крупнее, без него совсем мелкий
-  const stepPx = (e.shiftKey ? 10 : 2.5) * (w / 1000);
-  const dir = e.deltaY > 0 ? 1 : -1;
-  const nx = Math.max(1, Math.min(w - 1, cx + dir * stepPx));
-  const hz = bandHz(nx);
-  // метку двигаем сразу, не дожидаясь подтверждения от прибора
-  rx.center = hz;
-  drawBand();
+  // шаг соразмерен полосе захвата: восьмая часть за щелчок, с Shift — половина.
+  // От ширины шкалы не зависит, поэтому и на 14 МГц, и на 100 МГц двигает одинаково
+  // колесо вверх — выше по частоте
+  const dir = e.deltaY > 0 ? -1 : 1;
+  const step = rx.rate * (e.shiftKey ? 0.5 : 0.08);
+  const hz = Math.max(500_000, Math.min(1_766_000_000, rx.center + dir * step));
+  // Прибор трогаем через команду, а свой центр не подменяем: иначе
+  // захваченная полоса прыгает на место и сдвига не видно
   bandApply(hz);
 }, {passive:false});
 
