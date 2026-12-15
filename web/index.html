@@ -611,21 +611,41 @@ function drawBand(){
   bctx.fill();
 }
 
+// Полоса диапазона: перестройка только пока зажата кнопка и не чаще
+// пяти раз в секунду. Без этих двух условий прибор перестраивался от
+// простого движения мыши над полосой.
+let bandTimer = null;
+let bandPending = 0;
+
+function bandApply(hz){
+  bandPending = hz;
+  if (bandTimer) return;
+  bandTimer = setTimeout(()=>{
+    bandTimer = null;
+    if (bandPending) tune(bandPending);
+  }, 200);
+}
+
 band.addEventListener('pointerdown', e=>{
+  if (e.button !== 0) return;
   dragBand = true;
   band.setPointerCapture(e.pointerId);
   const r = band.getBoundingClientRect();
-  tune(bandHz((e.clientX - r.left) * (band.width / r.width)));
+  bandApply(bandHz((e.clientX - r.left) * (band.width / r.width)));
 });
 band.addEventListener('pointermove', e=>{
-  if (!dragBand) return;
+  if (!dragBand || (e.buttons & 1) === 0) return;
   const r = band.getBoundingClientRect();
-  tune(bandHz((e.clientX - r.left) * (band.width / r.width)));
+  bandApply(bandHz((e.clientX - r.left) * (band.width / r.width)));
 });
-band.addEventListener('pointerup', e=>{
+function bandRelease(e){
+  if (!dragBand) return;
   dragBand = false;
-  band.releasePointerCapture(e.pointerId);
-});
+  try { band.releasePointerCapture(e.pointerId); } catch(_){}
+}
+band.addEventListener('pointerup', bandRelease);
+band.addEventListener('pointercancel', bandRelease);
+band.addEventListener('pointerleave', e=>{ if ((e.buttons & 1) === 0) bandRelease(e); });
 
 // ---------- звук ----------
 let actx = null, node = null;
