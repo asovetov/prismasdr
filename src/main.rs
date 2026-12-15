@@ -707,10 +707,18 @@ fn run_receiver(
     mut cmd_rx: mpsc::UnboundedReceiver<Cmd>,
 ) {
     let mut step = 0usize;
+    let mut last_hw_try = std::time::Instant::now() - std::time::Duration::from_secs(120);
 
     loop {
+        // Если прибор не отвечает несколько раз подряд, показываем демо-режим,
+        // чтобы страница оставалась живой. Прибор пробуем снова раз в минуту,
+        // а не на каждом круге: иначе демо и железо дёргают друг друга.
+        let retry_hw = step < 3 || last_hw_try.elapsed().as_secs() >= 60;
+        let hard_ok = !demo && info.is_some() && retry_hw;
+
         let result = match info.clone() {
-            Some(dev) if !demo => {
+            Some(dev) if hard_ok => {
+                last_hw_try = std::time::Instant::now();
                 let rate = RATE_LADDER[step % RATE_LADDER.len()];
                 run_hardware(
                     id,
@@ -735,11 +743,10 @@ fn run_receiver(
             // Если тюнер не отвечает раз за разом, частить бессмысленно:
             // R828D в таком состоянии лечится только снятием питания,
             // а частые переоткрытия заставляют страницу мигать.
-            if step >= 3 {
-                let msg = "тюнер завис: выньте свисток и вставьте заново";
+            if step >= 3 && step % 10 == 3 {
+                let msg = "прибор не отвечает: показываю демо, проверяю раз в минуту";
                 *status.last_error.lock().unwrap() = msg.to_string();
                 warn!("приёмник #{id}: {msg}");
-                std::thread::sleep(std::time::Duration::from_secs(20));
             }
         }
 

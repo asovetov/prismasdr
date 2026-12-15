@@ -139,7 +139,7 @@ impl Device {
                 rtlsdr_set_sample_rate(self.raw, rate_hz);
             }
             rtlsdr_set_freq_correction(self.raw, ppm);
-            let direct: u8 = if center_hz < 24_000_000 { 2 } else { 0 };
+            let direct: u8 = if center_hz < 500_000 { 2 } else { 0 };
             rtlsdr_set_direct_sampling(self.raw, direct as i32);
             self.direct.store(direct, std::sync::atomic::Ordering::SeqCst);
             rtlsdr_set_center_freq(self.raw, center_hz);
@@ -169,7 +169,10 @@ impl Device {
         // Ниже 24 МГц тюнер не работает: включаем прямую оцифровку по Q,
         // иначе прибор получает невозможную настройку и уходит с шины.
         use std::sync::atomic::Ordering;
-        let direct: u8 = if hz < 24_000_000 { 2 } else { 0 };
+        // Прямую оцифровку включаем только на самых низких частотах. У Blog V4
+        // есть свой преобразователь вниз, и тюнер тянет КВ сам: лишние
+        // переключения режима этот клон не переживает, обмен по I2C отваливается.
+        let direct: u8 = if hz < 500_000 { 2 } else { 0 };
         let prev = self.direct.swap(direct, Ordering::SeqCst);
 
         unsafe {
