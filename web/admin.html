@@ -110,6 +110,16 @@
   </section>
 
   <section>
+    <h2>Демо-режим</h2>
+    <div class="hint">Синтетический спектр, когда прибора нет или он не отвечает.
+      Если выключено, сервер ничего не выдумывает: страница показывает, что данных нет.</div>
+    <div class="row" style="margin-top:10px">
+      <label>Включить демо</label>
+      <input type="checkbox" id="demoOn">
+    </div>
+  </section>
+
+  <section>
     <h2>Декодеры</h2>
     <div class="hint">Включаются, когда приёмник настроен на их частоту. APRS и
       пейджинг разбираются своим кодом, FT8 — внешней программой.</div>
@@ -230,6 +240,7 @@ function fill(){
   });
 
   document.getElementById('presetsText').value = presetsToText(state.config.presets);
+  document.getElementById('demoOn').checked = !!state.config.demo;
 
   const dbox = document.getElementById('decoders');
   dbox.innerHTML = '';
@@ -271,6 +282,7 @@ function collect(){
     receivers,
     decoders,
     presets: textToPresets(document.getElementById('presetsText').value),
+    demo: document.getElementById('demoOn').checked,
   };
 }
 

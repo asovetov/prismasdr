@@ -116,6 +116,8 @@ struct Heard {
 
 pub type HeardLog = Arc<Mutex<Vec<(Heard, std::time::Instant)>>>;
 
+static DEMO_ON: AtomicBool = AtomicBool::new(false);
+
 #[derive(Clone)]
 struct App {
     frames: broadcast::Sender<Arc<Vec<u8>>>,
@@ -170,7 +172,9 @@ async fn main() -> anyhow::Result<()> {
 
     let devices = rtl::devices();
     let demo_env = std::env::var("PRISMA_DEMO").ok();
-    let demo = demo_env.is_some();
+    // демо включается либо переменной окружения, либо настройкой из админки
+    let demo = demo_env.is_some() || settings.demo;
+    DEMO_ON.store(demo, Ordering::Relaxed);
     for d in &devices {
         info!("найден приёмник #{}: {} {}", d.index, d.name, d.serial);
     }
@@ -323,6 +327,9 @@ async fn api_admin_set(
         return Json(serde_json::json!({ "ok": false, "reason": format!("не сохранилось: {e}") }));
     }
 
+    // демо применяется сразу, без перезапуска службы
+    DEMO_ON.store(new_cfg.demo, Ordering::Relaxed);
+
     let mut need_restart = false;
     for (i, rx) in app.receivers.iter().enumerate() {
         let Some(nc) = new_cfg.receivers.get(i) else { continue };
@@ -419,8 +426,7 @@ async fn api_tune(State(app): State<App>, Json(req): Json<TuneIn>) -> impl IntoR
         info!("настройка по HTTP: {:.3} МГц", hz as f64 / 1e6);
         let _ = rx.cmd.send(Cmd::Center(hz));
 
-        // Дожидаемся, пока тюнер действительно встанет. Ответ «ок» без проверки
-        // скрывал отказ, и интерфейс показывал старую частоту как новую.
+        // Ответ «ок» без проверки скрывал отказ тюнера от интерфейса.
         // до шести секунд: сюда же укладывается переоткрытие устройства,
         // которым мы лечим отказ тюнера
         for _ in 0..120 {
@@ -708,12 +714,33 @@ fn run_receiver(
 ) {
     let mut step = 0usize;
     let mut last_hw_try = std::time::Instant::now() - std::time::Duration::from_secs(120);
+    let mut last_usb_reset = std::time::Instant::now() - std::time::Duration::from_secs(120);
 
     loop {
-        // Если прибор не отвечает несколько раз подряд, показываем демо-режим,
-        // чтобы страница оставалась живой. Прибор пробуем снова раз в минуту,
-        // а не на каждом круге: иначе демо и железо дёргают друг друга.
-        let retry_hw = step < 3 || last_hw_try.elapsed().as_secs() >= 60;
+        // Прибор пробуем раз в минуту, а не на каждом круге: иначе демо
+        // и железо дёргают друг друга.
+        // Прибор перестаёт отвечать по внутренней шине: сбрасываем USB-порт,
+        // это возвращает его в строй без переподключения руками. Раз в минуту.
+        if step >= 2 && last_usb_reset.elapsed().as_secs() >= 60 {
+            last_usb_reset = std::time::Instant::now();
+            match std::process::Command::new("sudo")
+                .args(["-n", "/usr/local/bin/prisma-usb-reset"])
+                .output()
+            {
+                Ok(o) if o.status.success() => {
+                    info!("приёмник #{id}: сбросил USB-порт свистка");
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                }
+                Ok(o) => warn!(
+                    "приёмник #{id}: сброс порта не удался: {}",
+                    String::from_utf8_lossy(&o.stderr).trim()
+                ),
+                Err(e) => warn!("приёмник #{id}: сброс порта не запустился: {e}"),
+            }
+        }
+
+        let demo = demo || DEMO_ON.load(Ordering::Relaxed);
+        let retry_hw = step < 3 || last_hw_try.elapsed().as_secs() >= 20;
         let hard_ok = !demo && info.is_some() && retry_hw;
 
         let result = match info.clone() {
@@ -733,16 +760,20 @@ fn run_receiver(
                     rate,
                 )
             }
-            _ => run_demo(id, status.clone(), frames.clone(), iq.clone(), &mut cmd_rx),
+            // Демо только если оно разрешено настройкой: иначе честно ждём
+            // прибор, а страница показывает, что данных нет
+            _ if demo => run_demo(id, status.clone(), frames.clone(), iq.clone(), &mut cmd_rx),
+            _ => {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                continue;
+            }
         };
 
         status.alive.store(false, Ordering::Relaxed);
         if let Err(e) = result {
             warn!("приёмник #{id}: {e}");
             step += 1;
-            // Если тюнер не отвечает раз за разом, частить бессмысленно:
-            // R828D в таком состоянии лечится только снятием питания,
-            // а частые переоткрытия заставляют страницу мигать.
+            // Частые переоткрытия заставляют страницу мигать, а тюнеру не помогают.
             if step >= 3 && step % 10 == 3 {
                 let msg = "прибор не отвечает: показываю демо, проверяю раз в минуту";
                 *status.last_error.lock().unwrap() = msg.to_string();
@@ -909,10 +940,8 @@ fn run_hardware(
             }
             if let Some(hz) = pending_center.take() {
                 status.wanted_hz.store(hz, Ordering::Relaxed);
-                // Перестройку делаем только на остановленном потоке: команды
-                // тюнеру по I2C конфликтуют с чтением USB, из-за чего записи
-                // в R828D отваливаются и чип перестаёт отвечать. rtl_fm,
-                // который так не делает, те же частоты переключает спокойно.
+                // Только на остановленном потоке: команды тюнеру по I2C
+                // конфликтуют с чтением USB, и чип перестаёт отвечать.
                 dev.stop();
                 if !dev.wait_stopped(std::time::Duration::from_secs(3)) {
                     warn!("поток не встал за 3 с, перестройку пропускаю");
@@ -930,10 +959,8 @@ fn run_hardware(
                         info!("приёмник #{id}: {got} Гц");
                     }
                     Err(reason) => {
-                        // Тюнер изредка отказывает. Повторять на живом потоке
-                        // бесполезно, а закрыть и открыть устройство заново —
-                        // помогает: при открытии чип инициализируется с нуля.
-                        // Частоту не теряем, она лежит в wanted_hz.
+                        // Повтор на живом потоке бесполезен, помогает только
+                        // переоткрытие. Частота сохранена в wanted_hz.
                         *status.last_error.lock().unwrap() = reason.clone();
                         warn!("перестройка отклонена: {reason}");
                         break Err(anyhow::anyhow!("переоткрываю тюнер: {reason}"));
@@ -1104,8 +1131,9 @@ fn run_demo(
         rounds += 1;
         std::thread::sleep(std::time::Duration::from_millis(60));
 
-        // как только свисток воткнули, уступаем ему место
-        if rounds % 16 == 0 && !rtl::devices().is_empty() {
+        // Уступаем место прибору, только если демо работает как заглушка.
+        // Если демо включили руками в настройках, оно и должно показываться.
+        if rounds % 16 == 0 && !DEMO_ON.load(Ordering::Relaxed) && !rtl::devices().is_empty() {
             info!("появился свисток, демо уступает место");
             return Ok(());
         }

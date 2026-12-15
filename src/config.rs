@@ -209,6 +209,9 @@ pub struct AppConfig {
     pub decoders: Vec<DecoderEntry>,
     #[serde(default = "default_presets")]
     pub presets: Vec<Preset>,
+    /// показывать синтетический спектр, когда прибора нет или он не отвечает
+    #[serde(default)]
+    pub demo: bool,
 }
 
 fn default_decoders() -> Vec<DecoderEntry> {
@@ -234,6 +237,7 @@ impl Default for AppConfig {
             receivers: vec![RxConfig::default()],
             decoders: default_decoders(),
             presets: default_presets(),
+            demo: false,
         }
     }
 }

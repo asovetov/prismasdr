@@ -1,0 +1,27 @@
+#!/bin/sh
+# Сброс USB-порта для свистка RTL-SDR.
+#
+# Нужен, когда после сбоя настройки тюнер перестаёт отвечать: по шине он виден,
+# но обмен обрывается с ошибкой -9. Снятие и возврат питания на порт лечит это
+# без физического переподключения.
+set -e
+
+found=0
+for d in /sys/bus/usb/devices/*/idVendor; do
+    [ -r "$d" ] || continue
+    [ "$(cat "$d" 2>/dev/null)" = "0bda" ] || continue
+    dev=$(dirname "$d")
+    found=1
+    echo 0 > "$dev/authorized"
+    sleep 2
+    echo 1 > "$dev/authorized"
+    echo "сброшен порт $dev"
+done
+
+if [ "$found" = "0" ]; then
+    echo "свисток 0bda не найден" >&2
+    exit 1
+fi
+
+sleep 2
+exit 0
