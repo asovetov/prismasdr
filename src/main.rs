@@ -220,7 +220,6 @@ async fn main() -> anyhow::Result<()> {
             let frames = frames.clone();
             let iq = iq_tx.clone();
             let table = table.clone();
-            let heard = heard.clone();
             let ac_tx = ac_tx.clone();
             std::thread::spawn(move || {
                 run_receiver(
@@ -752,6 +751,18 @@ fn spawn_rtl_sdr(
     // иначе интерфейс показывает частоту, которой на деле нет.
     match rx.recv_timeout(std::time::Duration::from_secs(4)) {
         Ok(first) => {
+            // Захваченный тюнер даёт отсчёты вокруг 127. Если среднее уехало,
+            // ФАПЧ не заперлась: данные идут, но это шум и постоянная
+            // составляющая, а не эфир. Лучше сказать честно, чем рисовать.
+            let sum: u64 = first.iter().map(|b| *b as u64).sum();
+            let mean = sum as f64 / first.len().max(1) as f64;
+            if (mean - 127.5).abs() > 25.0 {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!(
+                    "тюнер не захватил частоту (средний уровень {mean:.0} вместо 127): нужен перезапуск прибора"
+                ));
+            }
             let (tx2, rx2) = std::sync::mpsc::channel::<Vec<u8>>();
             let _ = tx2.send(first);
             let relay = std::thread::spawn(move || {
@@ -788,7 +799,6 @@ fn run_receiver(
 ) {
     let mut step = 0usize;
     let mut last_hw_try = std::time::Instant::now() - std::time::Duration::from_secs(120);
-    let mut last_usb_reset = std::time::Instant::now() - std::time::Duration::from_secs(120);
 
     loop {
         // Прибор пробуем раз в минуту, а не на каждом круге: иначе демо
@@ -921,7 +931,6 @@ fn run_hardware(
     let mut last_data = std::time::Instant::now();
     let mut last_stat = std::time::Instant::now();
 
-    let mut last_gain = 0.0f64;
     let mut last_apply = std::time::Instant::now() - std::time::Duration::from_secs(1);
     let mut pending_center: Option<u32> = None;
     let mut pending_gain: Option<f64> = None;

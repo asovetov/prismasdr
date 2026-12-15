@@ -595,7 +595,7 @@ fetch('/api/status').then(r=>r.json()).then(list=>{
 function saveState(){
   try {
     localStorage.setItem('prisma', JSON.stringify({
-      center: rx.center, mode,
+      center: cur().center, mode,
       low: +document.getElementById('bwLow').value,
       high: +document.getElementById('bwHigh').value,
     }));
@@ -612,7 +612,7 @@ function restoreState(){
     if (st.low) document.getElementById('bwLow').value = st.low;
     if (st.high) document.getElementById('bwHigh').value = st.high;
     pushFilter();
-    if (Math.abs((rx.center || 0) - st.center) > 1000) tune(st.center);
+    if (Math.abs((cur().center || 0) - st.center) > 1000) tune(st.center);
     sendControl();
   } catch(e){}
 }
@@ -620,6 +620,7 @@ function restoreState(){
 function sendControl(extra){
   if (ws.readyState !== 1) return;
   ws.send(JSON.stringify(Object.assign({cmd:'audio', on:audioOn, mode:mode, offset_hz:offsetHz}, extra||{})));
+  saveState();
 }
 
 function showMsg(text, bad){
