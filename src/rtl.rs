@@ -109,6 +109,8 @@ pub struct Device {
     /// Поток приёма может быть только один: два одновременных вызова
     /// чтения на одном устройстве роняют libusb с ошибкой мьютекса.
     streaming: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// текущий режим: 0 — тюнер, 2 — прямая оцифровка по ветви Q
+    direct: std::sync::atomic::AtomicU8,
 }
 
 unsafe impl Send for Device {}
@@ -126,6 +128,7 @@ impl Device {
         Ok(Self {
             raw,
             streaming: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            direct: std::sync::atomic::AtomicU8::new(0),
         })
     }
 
@@ -136,6 +139,9 @@ impl Device {
                 rtlsdr_set_sample_rate(self.raw, rate_hz);
             }
             rtlsdr_set_freq_correction(self.raw, ppm);
+            let direct: u8 = if center_hz < 24_000_000 { 2 } else { 0 };
+            rtlsdr_set_direct_sampling(self.raw, direct as i32);
+            self.direct.store(direct, std::sync::atomic::Ordering::SeqCst);
             rtlsdr_set_center_freq(self.raw, center_hz);
             rtlsdr_reset_buffer(self.raw);
 
@@ -162,14 +168,40 @@ impl Device {
         }
         // Ниже 24 МГц тюнер не работает: включаем прямую оцифровку по Q,
         // иначе прибор получает невозможную настройку и уходит с шины.
-        let direct = if hz < 24_000_000 { 2 } else { 0 };
-        unsafe { rtlsdr_set_direct_sampling(self.raw, direct) };
+        use std::sync::atomic::Ordering;
+        let direct: u8 = if hz < 24_000_000 { 2 } else { 0 };
+        let prev = self.direct.swap(direct, Ordering::SeqCst);
 
-        let rc = unsafe { rtlsdr_set_center_freq(self.raw, hz) };
-        if rc != 0 {
-            return Err(format!("тюнер не принял {:.3} МГц", hz as f64 / 1e6));
+        unsafe {
+            if prev != direct {
+                rtlsdr_set_direct_sampling(self.raw, direct as i32);
+                // после смены режима чип надо настроить заново: иначе ФАПЧ
+                // не захватывает и перестройка отвергается впустую
+                let rate = rtlsdr_get_sample_rate(self.raw);
+                if rate > 0 {
+                    rtlsdr_set_sample_rate(self.raw, rate);
+                }
+                rtlsdr_reset_buffer(self.raw);
+            }
+
+            // ФАПЧ R828D иногда не ловит с первого раза, особенно после КВ
+            let mut rc = -1;
+            for attempt in 0..4 {
+                rc = rtlsdr_set_center_freq(self.raw, hz);
+                if rc == 0 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(80 + attempt * 120));
+                rtlsdr_set_sample_rate(self.raw, rtlsdr_get_sample_rate(self.raw));
+            }
+            if rc != 0 {
+                return Err(format!(
+                    "тюнер не принял {:.3} МГц после четырёх попыток",
+                    hz as f64 / 1e6
+                ));
+            }
+            Ok(rtlsdr_get_center_freq(self.raw))
         }
-        Ok(unsafe { rtlsdr_get_center_freq(self.raw) })
     }
 
     /// Границы настройки, Гц. Отправлять частоту вне их нельзя: тюнер

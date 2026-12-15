@@ -46,6 +46,10 @@ struct RxStatus {
     freq_max: AtomicU32,
     alive: AtomicBool,
     device: Mutex<String>,
+    /// причина последнего отказа перестройки: отдаём её клиенту
+    last_error: Mutex<String>,
+    /// частота, которую просили: после переоткрытия устройства её и ставим
+    wanted_hz: AtomicU32,
     /// счётчики ADS-B: по ним видно, что разбор идёт и что слышно
     adsb_preambles: AtomicU64,
     adsb_crc: AtomicU64,
@@ -405,8 +409,27 @@ async fn api_tune(State(app): State<App>, Json(req): Json<TuneIn>) -> impl IntoR
         if let Err(reason) = rx.status.check_freq(hz) {
             return Json(serde_json::json!({ "ok": false, "reason": reason }));
         }
+        *rx.status.last_error.lock().unwrap() = String::new();
         info!("настройка по HTTP: {:.3} МГц", hz as f64 / 1e6);
         let _ = rx.cmd.send(Cmd::Center(hz));
+
+        // Дожидаемся, пока тюнер действительно встанет. Ответ «ок» без проверки
+        // скрывал отказ, и интерфейс показывал старую частоту как новую.
+        for _ in 0..30 {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            let got = rx.status.center_hz.load(Ordering::Relaxed);
+            if (got as i64 - hz as i64).abs() <= 1000 {
+                return Json(serde_json::json!({ "ok": true, "center_hz": got }));
+            }
+            let reason = rx.status.last_error.lock().unwrap().clone();
+            if !reason.is_empty() {
+                return Json(serde_json::json!({ "ok": false, "reason": reason }));
+            }
+        }
+        return Json(serde_json::json!({
+            "ok": false,
+            "reason": "приёмник не ответил на перестройку"
+        }));
     }
     if let Some(g) = req.gain_db {
         let _ = rx.cmd.send(Cmd::Gain(g));
@@ -739,7 +762,16 @@ fn run_hardware(
     }
 
     let dev = Arc::new(rtl::Device::open(info.index).map_err(|e| anyhow::anyhow!(e))?);
-    let center = if cfg.center_hz > 0 { cfg.center_hz } else { 14_074_000 };
+    // если устройство переоткрываем после зависания тюнера, ставим ту частоту,
+    // которую просили, а не старую из настроек
+    let want = status.wanted_hz.load(Ordering::Relaxed);
+    let center = if want > 0 {
+        want
+    } else if cfg.center_hz > 0 {
+        cfg.center_hz
+    } else {
+        14_074_000
+    };
     let (got_center, got_rate) = dev
         .configure(center, rate.max(cfg.rate_hz), cfg.ppm)
         .map_err(|e| anyhow::anyhow!(e))?;
@@ -852,12 +884,21 @@ fn run_hardware(
                 last_apply = std::time::Instant::now();
             }
             if let Some(hz) = pending_center.take() {
+                status.wanted_hz.store(hz, Ordering::Relaxed);
                 match dev.set_center(hz) {
                     Ok(got) => {
                         status.center_hz.store(got, Ordering::Relaxed);
+                        status.wanted_hz.store(0, Ordering::Relaxed);
                         info!("приёмник #{id}: {got} Гц");
                     }
-                    Err(reason) => warn!("перестройка отклонена: {reason}"),
+                    Err(reason) => {
+                        *status.last_error.lock().unwrap() = reason.clone();
+                        warn!("перестройка отклонена: {reason}");
+                        // После неудачной настройки R828D может зависнуть и не
+                        // брать вообще ничего. Лечится только переоткрытием
+                        // устройства, поэтому выходим из потока и начинаем заново.
+                        break Err(anyhow::anyhow!("тюнер завис: {reason}"));
+                    }
                 }
                 last_apply = std::time::Instant::now();
             }
