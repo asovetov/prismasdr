@@ -31,6 +31,9 @@
     border-radius:8px;padding:5px 8px;font:inherit}
   .tune button{background:var(--card);border:1px solid var(--border);color:var(--fg);
     border-radius:8px;padding:5px 10px;cursor:pointer;font:inherit}
+  .band{position:relative;border-top:1px solid var(--border);background:var(--panel)}
+  #band{height:52px;cursor:ew-resize}
+  .band-hint{position:absolute;right:10px;top:6px;font-size:11px;color:var(--muted);pointer-events:none}
 </style>
 </head>
 <body>
@@ -47,6 +50,10 @@
     <canvas id="spectrum"></canvas>
     <canvas id="water"></canvas>
   </main>
+  <div class="band">
+    <canvas id="band"></canvas>
+    <span class="band-hint" id="bandHint">весь диапазон приёмника — тяни метку</span>
+  </div>
   <footer>
     <div class="tune">
       <input id="tuneInput" inputmode="numeric" placeholder="частота, кГц">
@@ -72,7 +79,7 @@ let spec = new Float32Array(BINS).fill(-110);
 let img = null, sctx = spectrum.getContext('2d'), wctx = water.getContext('2d');
 
 function fit(){
-  for (const c of [spectrum, water]) {
+  for (const c of [spectrum, water, document.getElementById('band')]) {
     const r = c.getBoundingClientRect();
     const dpr = Math.min(devicePixelRatio || 1, 2);
     c.width = Math.max(1, Math.floor(r.width * dpr));
@@ -158,6 +165,7 @@ ws.onmessage = (ev) => {
   freqEl.textContent = fmt(centerHz);
   drawSpectrum();
   drawWater();
+  drawBand();
 };
 
 fetch('/api/status').then(r=>r.json()).then(s=>{
@@ -188,6 +196,77 @@ gainEl.addEventListener('input', ()=>{
   gainVal.textContent = g > 0 ? `${g.toFixed(1)} дБ` : 'авто';
   fetch('/api/tune', {method:'POST', headers:{'content-type':'application/json'},
     body: JSON.stringify({gain_db: g > 0 ? g : -1})});
+});
+
+// ---------- полоса всего диапазона ----------
+// RTL-SDR: 24 МГц … 1766 МГц. Пока диапазон зашит; дальше его будет отдавать драйвер.
+const BAND_MIN = 24e6, BAND_MAX = 1766e6;
+const band = document.getElementById('band');
+const bctx = band.getContext('2d');
+let dragBand = false;
+
+function bandX(hz){
+  const w = band.width;
+  return (Math.log(hz) - Math.log(BAND_MIN)) / (Math.log(BAND_MAX) - Math.log(BAND_MIN)) * w;
+}
+function bandHz(x){
+  const w = band.width;
+  const t = Math.max(0, Math.min(1, x / w));
+  return Math.exp(Math.log(BAND_MIN) + t * (Math.log(BAND_MAX) - Math.log(BAND_MIN)));
+}
+
+const ticks = [24e6, 50e6, 100e6, 150e6, 300e6, 433e6, 868e6, 1200e6, 1766e6];
+
+function drawBand(){
+  const w = band.width, h = band.height;
+  const dpr = w / band.getBoundingClientRect().width;
+  bctx.clearRect(0,0,w,h);
+
+  // шкала по логарифму: на низах станций больше, линейная шкала их сминает
+  bctx.font = `${Math.round(10*dpr)}px system-ui, sans-serif`;
+  bctx.textBaseline = 'top';
+  for (const t of ticks){
+    const x = bandX(t);
+    bctx.fillStyle = 'rgba(255,255,255,.14)';
+    bctx.fillRect(x, 0, 1, 10*dpr);
+    const label = t >= 1e9 ? (t/1e9).toFixed(1)+' ГГц' : Math.round(t/1e6)+' МГц';
+    bctx.fillStyle = 'rgba(255,255,255,.45)';
+    const tw = bctx.measureText(label).width;
+    bctx.fillText(label, Math.min(w - tw - 2*dpr, Math.max(2*dpr, x - tw/2)), 13*dpr);
+  }
+
+  if (!centerHz) return;
+
+  // захваченное окно
+  const half = rateHz / 2;
+  const x0 = bandX(Math.max(BAND_MIN, centerHz - half));
+  const x1 = bandX(Math.min(BAND_MAX, centerHz + half));
+  bctx.fillStyle = 'rgba(88,199,255,.18)';
+  bctx.fillRect(x0, 26*dpr, Math.max(3*dpr, x1-x0), h - 28*dpr);
+
+  // метка текущей частоты
+  const cx = bandX(centerHz);
+  bctx.fillStyle = '#58c7ff';
+  bctx.fillRect(cx - 1*dpr, 22*dpr, 2*dpr, h - 24*dpr);
+  bctx.beginPath();
+  bctx.arc(cx, 24*dpr, 4*dpr, 0, Math.PI*2);
+  bctx.fill();
+}
+
+band.addEventListener('pointerdown', e=>{
+  dragBand = true;
+  band.setPointerCapture(e.pointerId);
+  const r = band.getBoundingClientRect();
+  tune(bandHz((e.clientX - r.left) * (band.width / r.width)));
+});
+band.addEventListener('pointermove', e=>{
+  if (!dragBand) return;
+  const r = band.getBoundingClientRect();
+  tune(bandHz((e.clientX - r.left) * (band.width / r.width)));
+});
+band.addEventListener('pointerup', e=>{
+  dragBand = false;
+  band.releasePointerCapture(e.pointerId);
 });
 
 fit();
