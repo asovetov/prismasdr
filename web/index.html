@@ -194,9 +194,7 @@ let audioOn = false;
 // вид внутри захваченной полосы: колесо — зум, с Shift — сдвиг
 let zoom = 1;
 let viewCenter = 0;
-// Частота, на которой стоит центр экрана. Она не едет за прибором: когда
-// крутишь шкалу диапазона, захваченная полоса уезжает по экрану, а не
-// остаётся висеть на месте — иначе кажется, что ничего не происходит.
+// Центр экрана не едет за прибором: при прокрутке шкалы полоса уезжает по экрану.
 let anchor = 0;
 
 const sctx = spectrum.getContext('2d');
@@ -284,7 +282,7 @@ function color(db){
   ];
 }
 
-// ---------- лента приёмников ----------
+// лента приёмников
 function buildStrip(list){
   strip.innerHTML = '';
   receivers = list.map((s, i)=>{
@@ -360,7 +358,7 @@ function updateHeader(){
   input.placeholder = `частота, МГц (${(rx.min/1e6).toFixed(0)}…${(rx.max/1e6).toFixed(0)})`;
 }
 
-// ---------- крупный вид ----------
+// крупный вид
 function drawSpectrum(){
   const rx = cur(); if (!rx) return;
   const w = spectrum.width, h = spectrum.height;
@@ -441,7 +439,7 @@ function fmt(hz){
   return String(Math.round(hz)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }
 
-// ---------- связь ----------
+// связь
 const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
 ws.binaryType = 'arraybuffer';
 
@@ -606,11 +604,8 @@ gainEl.addEventListener('input', ()=>{
 });
 gainEl.addEventListener('change', ()=>{ clearTimeout(gainTimer); applyGain(); });
 
-// колесо: зум шкалы, с Shift — сдвиг вида по полосе
-// Ступени, которые держит свисток. Зум уменьшает полосу захвата, а не
-// растягивает картинку: бины ложатся на более узкую полосу, детали прибавляется.
-// Проверено на свистке: между 900 и 300 кГц драйвер ничего не берёт,
-// поэтому в лестнице дырка — это не ошибка
+// Ступени свистка. Зум сужает полосу захвата, а не растягивает картинку.
+// Между 900 и 300 кГц драйвер ничего не берёт, поэтому в лестнице дырка.
 const RATE_STEPS = [2400000, 2048000, 1920000, 1536000, 1200000, 1024000, 900001, 300000, 250000];
 const FULL_RATE = 2400000;
 let rateIdx = 0;
@@ -688,7 +683,7 @@ water.addEventListener('dblclick', ()=>{
   setTimeout(refreshStatus, 600);
 });
 
-// ---------- полоса всего диапазона ----------
+// полоса всего диапазона
 const ticks = [0.5e6, 3e6, 10e6, 30e6, 100e6, 300e6, 900e6, 1766e6];
 let dragBand = false;
 
@@ -740,9 +735,8 @@ function drawBand(){
   bctx.fill();
 }
 
-// Полоса диапазона: перестройка только пока зажата кнопка и не чаще
-// пяти раз в секунду. Без этих двух условий прибор перестраивался от
-// простого движения мыши над полосой.
+// Перестройка только при зажатой кнопке и не чаще пяти раз в секунду:
+// иначе прибор уезжал от простого движения мыши над полосой.
 let bandTimer = null;
 let bandPending = 0;
 
@@ -777,9 +771,7 @@ function bandRelease(e){
 band.addEventListener('wheel', e=>{
   const rx = cur(); if (!rx) return;
   e.preventDefault();
-  // шаг соразмерен полосе захвата: восьмая часть за щелчок, с Shift — половина.
-  // От ширины шкалы не зависит, поэтому и на 14 МГц, и на 100 МГц двигает одинаково
-  // колесо вверх — выше по частоте
+  // Шаг от полосы захвата, а не от ширины шкалы: восьмая часть, с Shift половина.
   const dir = e.deltaY > 0 ? -1 : 1;
   const step = rx.rate * (e.shiftKey ? 0.5 : 0.08);
   const hz = Math.max(500_000, Math.min(1_766_000_000, rx.center + dir * step));
@@ -792,7 +784,7 @@ band.addEventListener('pointerup', bandRelease);
 band.addEventListener('pointercancel', bandRelease);
 band.addEventListener('pointerleave', e=>{ if ((e.buttons & 1) === 0) bandRelease(e); });
 
-// ---------- звук ----------
+// звук
 let actx = null, node = null;
 let ring = new Float32Array(0);
 
@@ -849,7 +841,7 @@ modeSel.addEventListener('change', ()=>{
   sendControl();
 });
 
-// ---------- декодеры ----------
+// декодеры
 const decPanel = document.getElementById('decPanel');
 const decLog = document.getElementById('decLog');
 const decNow = document.getElementById('decNow');
@@ -925,7 +917,7 @@ function pushFilter(){
   document.getElementById(id).addEventListener('change', pushFilter);
 });
 
-// ---------- борта: карта и таблица ----------
+// борта: карта и таблица
 let aircraft = [];
 let home = null;
 let mapView = null;   // {lat, lon, span} — куда смотрит карта

@@ -91,9 +91,7 @@ fn decode_batch(bits: &[u8], i: &mut usize, out: &mut Vec<PocsagMessage>) {
         } else if let Some(cur) = current.as_mut() {
             // слово сообщения: 20 бит данных
             let data = (word >> 11) & 0xF_FFFF;
-            // цифровое сообщение: по 4 бита на знак
-            // признака «цифровое или текст» в самом слове нет: в POCSAG это
-            // задают биты функции — 0 означает цифровое сообщение
+            // Признака в слове нет: тип задают биты функции, 0 — цифровое сообщение.
             if cur.1 == 0 {
                 cur.2.push_str(&decode_numeric(data));
                 cur.3 = true;
