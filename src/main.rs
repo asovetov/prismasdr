@@ -212,6 +212,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/status", get(api_status))
         .route("/api/tune", post(api_tune))
         .route("/api/aircraft", get(api_aircraft))
+        .route("/api/heard", get(api_heard))
         .route("/api/where", get(api_where))
         .route("/api/admin/config", get(api_admin_get).post(api_admin_set))
         .route("/api/admin/state", get(api_admin_state))
@@ -307,6 +308,28 @@ async fn api_admin_set(
 }
 
 /// Где стоит приёмник: из настроек, иначе карта сама найдёт центр по бортам.
+/// Общий журнал приёма: сейчас борта, дальше сюда же пойдут APRS, FT8, пейджинг.
+async fn api_heard(State(app): State<App>) -> impl IntoResponse {
+    let table = app.table.lock().unwrap();
+    let list: Vec<serde_json::Value> = table
+        .values()
+        .map(|(ac, seen)| {
+            serde_json::json!({
+                "kind": "aircraft",
+                "id": ac.callsign.clone().unwrap_or_else(|| ac.icao.clone()),
+                "icao": ac.icao,
+                "freq_hz": 1_090_000_000u32,
+                "lat": ac.lat,
+                "lon": ac.lon,
+                "alt_ft": ac.alt_ft,
+                "text": ac.callsign,
+                "age_s": seen.elapsed().as_secs(),
+            })
+        })
+        .collect();
+    Json(list)
+}
+
 async fn api_where(State(app): State<App>) -> impl IntoResponse {
     let cfg = app.config.lock().unwrap().clone();
     Json(serde_json::json!({ "lat": cfg.lat, "lon": cfg.lon, "theme": cfg.theme }))

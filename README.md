@@ -47,6 +47,7 @@ cargo build --release
 | [docs/ROADMAP.md](docs/ROADMAP.md) | этапы и что считается готовым |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | принятые решения |
 | [docs/STATE.md](docs/STATE.md) | где остановились и что дальше |
+| [docs/DECODERS.md](docs/DECODERS.md) | какие декодеры делаем сами, какие берём внешними |
 
 ## Железо
 
