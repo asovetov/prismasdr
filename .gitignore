@@ -3,3 +3,7 @@
 prismasdr.json
 prismasdr.tmp
 target
+
+# локальные настройки и сборка
+target/
+prismasdr.json
