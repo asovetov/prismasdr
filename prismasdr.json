@@ -1,0 +1,19 @@
+{
+  "access": "lan",
+  "theme": "copper",
+  "language": "ru",
+  "lat": 59.9386,
+  "lon": 30.3141,
+  "listeners_can_tune": false,
+  "receivers": [
+    {
+      "name": "приёмник",
+      "center_hz": 14074000,
+      "rate_hz": 2400000,
+      "gain_db": -1.0,
+      "ppm": 0,
+      "bias_tee": false,
+      "device_index": 0
+    }
+  ]
+}

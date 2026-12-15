@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Призма SDR — настройки</title>
+<style>
+  :root{
+    --bg:#0b0e12; --panel:#0f141b; --card:#131820; --border:#1e2530;
+    --fg:#e8edf3; --muted:#8b98a8; --accent:#58c7ff; --bad:#f87171; --ok:#4ade80;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none !important}
+  body{margin:0;background:var(--bg);color:var(--fg);
+    font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  header{display:flex;align-items:center;gap:14px;padding:14px 20px;border-bottom:1px solid var(--border)}
+  .brand{font-weight:700;letter-spacing:.05em}
+  .muted{color:var(--muted)}
+  main{max-width:860px;margin:0 auto;padding:20px}
+  section{border:1px solid var(--border);border-radius:14px;padding:16px 18px;margin-bottom:18px;background:var(--panel)}
+  h2{font-size:15px;margin:0 0 12px;font-weight:600}
+  .row{display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+  .row label{min-width:190px;color:var(--muted)}
+  input[type=text],input[type=number],select{
+    background:var(--card);border:1px solid var(--border);color:var(--fg);
+    border-radius:8px;padding:7px 10px;font:inherit;min-width:200px}
+  input[type=number]{min-width:150px}
+  input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent)}
+  button{background:var(--card);border:1px solid var(--border);color:var(--fg);
+    border-radius:9px;padding:8px 16px;cursor:pointer;font:inherit}
+  button.primary{border-color:var(--accent);color:var(--accent)}
+  .hint{color:var(--muted);font-size:12px;margin-top:6px}
+  .status{margin-left:auto;font-size:13px}
+  .status.bad{color:var(--bad)} .status.good{color:var(--ok)}
+  .rx{border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:14px;background:var(--bg)}
+  .rx h3{margin:0 0 10px;font-size:14px}
+  a{color:var(--accent)}
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">Призма</span>
+  <span class="muted">настройки сервера</span>
+  <span class="status" id="status"></span>
+  <span style="margin-left:auto"><a href="/">к приёмнику</a></span>
+</header>
+
+<main>
+  <section>
+    <h2>Сервер</h2>
+    <div class="row">
+      <label>Кому доступен</label>
+      <select id="access">
+        <option value="local">только с этой машины</option>
+        <option value="lan">вся домашняя сеть</option>
+        <option value="public">из интернета</option>
+      </select>
+    </div>
+    <div class="row">
+      <label>Тема оформления</label>
+      <select id="theme">
+        <option value="night">Ночь</option>
+        <option value="coal">Уголь</option>
+        <option value="day">День</option>
+        <option value="copper">Медь</option>
+        <option value="contrast">Контраст</option>
+        <option value="prism">Призма</option>
+      </select>
+    </div>
+    <div class="row">
+      <label>Язык</label>
+      <select id="language">
+        <option value="ru">русский</option>
+        <option value="en">english</option>
+      </select>
+    </div>
+    <div class="row">
+      <label>Слушатели могут двигать окно</label>
+      <input type="checkbox" id="listeners">
+    </div>
+    <div class="hint">Окно (полоса обзора) одно на приёмник: если его двигает слушатель,
+      картинка уезжает у всех. По умолчанию двигает только админ.</div>
+  </section>
+
+  <section>
+    <h2>Место приёмника</h2>
+    <div class="row">
+      <label>Широта</label>
+      <input type="number" id="lat" step="0.0001" placeholder="59.9386">
+      <label style="min-width:auto">Долгота</label>
+      <input type="number" id="lon" step="0.0001" placeholder="30.3141">
+    </div>
+    <div class="hint">Нужно для карты бортов и станций. Если не задано, карта сама
+      берёт центр по принятым самолётам.</div>
+  </section>
+
+  <section>
+    <h2>Приёмники</h2>
+    <div id="receivers"></div>
+  </section>
+
+  <button class="primary" id="save">Сохранить</button>
+  <button id="reload">Прочитать заново</button>
+</main>
+
+<script>
+let state = null;
+
+function show(text, bad){
+  const el = document.getElementById('status');
+  el.textContent = text;
+  el.className = 'status ' + (bad ? 'bad' : 'good');
+}
+
+function rxCard(cfg, live, i){
+  const div = document.createElement('div');
+  div.className = 'rx';
+  div.innerHTML = `
+    <h3>Приёмник ${i+1} ${live && live.alive ? '· в работе' : '· нет приёма'}</h3>
+    <div class="row"><label>Имя</label>
+      <input type="text" data-k="name" value="${cfg.name || ''}"></div>
+    <div class="row"><label>Центральная частота, кГц</label>
+      <input type="number" data-k="center" value="${Math.round((cfg.center_hz||0)/1000)}"></div>
+    <div class="row"><label>Частота дискретизации</label>
+      <select data-k="rate">
+        <option value="2400000">2,4 Мвыб/с</option>
+        <option value="1920000">1,92 Мвыб/с</option>
+        <option value="1536000">1,536 Мвыб/с</option>
+        <option value="1024000">1,024 Мвыб/с</option>
+      </select></div>
+    <div class="row"><label>Усиление</label>
+      <select data-k="gain">
+        <option value="-1">автоматическое</option>
+        <option value="0">0 дБ</option>
+        <option value="7.7">7,7 дБ</option>
+        <option value="14.4">14,4 дБ</option>
+        <option value="22.9">22,9 дБ</option>
+        <option value="29.7">29,7 дБ</option>
+        <option value="37.2">37,2 дБ</option>
+        <option value="44.5">44,5 дБ</option>
+        <option value="49.6">49,6 дБ</option>
+      </select></div>
+    <div class="row"><label>Поправка частоты, ppm</label>
+      <input type="number" data-k="ppm" value="${cfg.ppm || 0}"></div>
+    <div class="row"><label>Питание антенны (bias tee)</label>
+      <input type="checkbox" data-k="bias" ${cfg.bias_tee ? 'checked' : ''}></div>
+    <div class="hint">${live ? `сейчас: ${(live.center_hz/1e6).toFixed(3)} МГц, ` +
+      `${(live.rate_hz/1e6).toFixed(3)} Мвыб/с, диапазон ` +
+      `${(live.freq_min/1e6).toFixed(0)}…${(live.freq_max/1e6).toFixed(0)} МГц` : ''}</div>
+  `;
+  div.querySelector('[data-k=rate]').value = String(cfg.rate_hz || 2400000);
+  div.querySelector('[data-k=gain]').value = String(cfg.gain_db ?? -1);
+  return div;
+}
+
+function fill(){
+  document.getElementById('access').value = state.config.access;
+  document.getElementById('theme').value = state.config.theme;
+  document.getElementById('language').value = state.config.language;
+  document.getElementById('listeners').checked = !!state.config.listeners_can_tune;
+  document.getElementById('lat').value = state.config.lat ?? '';
+  document.getElementById('lon').value = state.config.lon ?? '';
+
+  const box = document.getElementById('receivers');
+  box.innerHTML = '';
+  state.config.receivers.forEach((cfg, i) => {
+    box.appendChild(rxCard(cfg, state.receivers[i], i));
+  });
+}
+
+function collect(){
+  const receivers = [...document.querySelectorAll('.rx')].map(card => ({
+    name: card.querySelector('[data-k=name]').value.trim(),
+    center_hz: Math.round(parseFloat(card.querySelector('[data-k=center]').value || 0) * 1000),
+    rate_hz: parseInt(card.querySelector('[data-k=rate]').value, 10),
+    gain_db: parseFloat(card.querySelector('[data-k=gain]').value),
+    ppm: parseInt(card.querySelector('[data-k=ppm]').value || 0, 10),
+    bias_tee: card.querySelector('[data-k=bias]').checked,
+    device_index: 0,
+  }));
+  const lat = document.getElementById('lat').value;
+  const lon = document.getElementById('lon').value;
+  return {
+    access: document.getElementById('access').value,
+    theme: document.getElementById('theme').value,
+    language: document.getElementById('language').value,
+    listeners_can_tune: document.getElementById('listeners').checked,
+    lat: lat === '' ? null : parseFloat(lat),
+    lon: lon === '' ? null : parseFloat(lon),
+    receivers,
+  };
+}
+
+async function load(){
+  const r = await fetch('/api/admin/config');
+  state = await r.json();
+  fill();
+}
+
+document.getElementById('save').addEventListener('click', async ()=>{
+  const body = collect();
+  const r = await fetch('/api/admin/config', {
+    method: 'POST', headers: {'content-type':'application/json'},
+    body: JSON.stringify(body),
+  });
+  const res = await r.json();
+  if (res.ok){
+    show(res.restart_needed ? 'сохранено, часть применится после перезапуска' : 'сохранено', false);
+    await load();
+  } else {
+    show(res.reason || 'не сохранилось', true);
+  }
+});
+
+document.getElementById('reload').addEventListener('click', load);
+load();
+</script>
+</body>
+</html>

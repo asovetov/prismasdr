@@ -6,6 +6,7 @@
 
 mod adsb;
 mod audio;
+mod config;
 mod dsp;
 mod rtl;
 
@@ -94,6 +95,7 @@ struct App {
     aircraft: broadcast::Sender<Arc<String>>,
     receivers: Arc<Vec<Rx>>,
     table: AircraftTable,
+    config: Arc<Mutex<config::AppConfig>>,
 }
 
 enum Cmd {
@@ -130,6 +132,12 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
 
+    let settings = config::AppConfig::load();
+    if let Err(e) = config::validate(&settings) {
+        warn!("настройки выглядят неверно: {e}");
+    }
+    info!("настройки: {} приёмник(ов), доступ {:?}", settings.receivers.len(), settings.access);
+
     let devices = rtl::devices();
     let demo_env = std::env::var("PRISMA_DEMO").ok();
     let demo = demo_env.is_some();
@@ -158,10 +166,15 @@ async fn main() -> anyhow::Result<()> {
         let (iq_tx, _) = broadcast::channel::<Arc<Vec<u8>>>(32);
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<Cmd>();
 
-        let name = match &info {
-            Some(d) if !d.serial.is_empty() => format!("{} · {}", slot + 1, d.serial),
-            Some(d) => format!("{} · {}", slot + 1, d.name),
-            None => "демо".to_string(),
+        let rx_cfg = settings
+            .receivers
+            .get(slot)
+            .cloned()
+            .unwrap_or_default();
+        let name = if rx_cfg.name.trim().is_empty() {
+            format!("приёмник {}", slot + 1)
+        } else {
+            rx_cfg.name.clone()
         };
 
         let status = Arc::new(RxStatus::default());
@@ -174,7 +187,7 @@ async fn main() -> anyhow::Result<()> {
             let table = table.clone();
             let ac_tx = ac_tx.clone();
             std::thread::spawn(move || {
-                run_receiver(id, info, demo, status, frames, iq, table, ac_tx, cmd_rx)
+                run_receiver(id, info, demo, rx_cfg, status, frames, iq, table, ac_tx, cmd_rx)
             });
         }
 
@@ -192,6 +205,7 @@ async fn main() -> anyhow::Result<()> {
         aircraft: ac_tx,
         receivers: Arc::new(receivers),
         table: table.clone(),
+        config: Arc::new(Mutex::new(settings)),
     };
 
     let app = Router::new()
@@ -199,6 +213,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/tune", post(api_tune))
         .route("/api/aircraft", get(api_aircraft))
         .route("/api/where", get(api_where))
+        .route("/api/admin/config", get(api_admin_get).post(api_admin_set))
+        .route("/api/admin/state", get(api_admin_state))
         .route("/ws", get(ws_handler))
         .fallback_service(ServeDir::new("web"))
         .with_state(app_state);
@@ -234,11 +250,66 @@ async fn api_status(State(app): State<App>) -> impl IntoResponse {
     Json(snapshot(&app))
 }
 
+/// Настройки целиком плюс состояние приёмников — для страницы админки.
+async fn api_admin_get(State(app): State<App>) -> impl IntoResponse {
+    let cfg = app.config.lock().unwrap().clone();
+    Json(serde_json::json!({ "config": cfg, "receivers": snapshot(&app) }))
+}
+
+async fn api_admin_state(State(app): State<App>) -> impl IntoResponse {
+    let cfg = app.config.lock().unwrap().clone();
+    Json(serde_json::json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "access": cfg.access,
+        "theme": cfg.theme,
+        "receivers": snapshot(&app),
+    }))
+}
+
+/// Сохранение настроек. Что можно применить на ходу — применяем сразу,
+/// что требует перезапуска — честно говорим об этом.
+async fn api_admin_set(
+    State(app): State<App>,
+    Json(new_cfg): Json<config::AppConfig>,
+) -> impl IntoResponse {
+    if let Err(reason) = config::validate(&new_cfg) {
+        return Json(serde_json::json!({ "ok": false, "reason": reason }));
+    }
+
+    let old = app.config.lock().unwrap().clone();
+    if let Err(e) = new_cfg.save() {
+        return Json(serde_json::json!({ "ok": false, "reason": format!("не сохранилось: {e}") }));
+    }
+
+    let mut need_restart = false;
+    for (i, rx) in app.receivers.iter().enumerate() {
+        let Some(nc) = new_cfg.receivers.get(i) else { continue };
+        let oc = old.receivers.get(i).cloned().unwrap_or_default();
+        if nc.center_hz != oc.center_hz && nc.center_hz > 0 {
+            let _ = rx.cmd.send(Cmd::Center(nc.center_hz));
+        }
+        if (nc.gain_db - oc.gain_db).abs() > f64::EPSILON {
+            let _ = rx.cmd.send(Cmd::Gain(nc.gain_db));
+        }
+        if nc.rate_hz != oc.rate_hz || nc.ppm != oc.ppm || nc.bias_tee != oc.bias_tee {
+            need_restart = true;
+        }
+    }
+
+    *app.config.lock().unwrap() = new_cfg;
+    Json(serde_json::json!({
+        "ok": true,
+        "restart_needed": need_restart,
+        "reason": if need_restart {
+            "частота дискретизации, поправка частоты и питание антенны применятся после перезапуска сервера"
+        } else { "" }
+    }))
+}
+
 /// Где стоит приёмник: из настроек, иначе карта сама найдёт центр по бортам.
-async fn api_where() -> impl IntoResponse {
-    let lat = std::env::var("PRISMA_LAT").ok().and_then(|v| v.parse::<f64>().ok());
-    let lon = std::env::var("PRISMA_LON").ok().and_then(|v| v.parse::<f64>().ok());
-    Json(serde_json::json!({ "lat": lat, "lon": lon }))
+async fn api_where(State(app): State<App>) -> impl IntoResponse {
+    let cfg = app.config.lock().unwrap().clone();
+    Json(serde_json::json!({ "lat": cfg.lat, "lon": cfg.lon, "theme": cfg.theme }))
 }
 
 async fn api_aircraft(State(app): State<App>) -> impl IntoResponse {
@@ -393,10 +464,12 @@ async fn ws_loop(mut socket: WebSocket, app: App) {
 }
 
 /// Поток одного приёмника: держит прибор, переживает обрывы, поднимается снова.
+#[allow(clippy::too_many_arguments)]
 fn run_receiver(
     id: u8,
     info: Option<rtl::DeviceInfo>,
     demo: bool,
+    cfg: config::RxConfig,
     status: Arc<RxStatus>,
     frames: broadcast::Sender<Arc<Vec<u8>>>,
     iq: broadcast::Sender<Arc<Vec<u8>>>,
@@ -413,6 +486,7 @@ fn run_receiver(
                 run_hardware(
                     id,
                     dev,
+                    cfg.clone(),
                     status.clone(),
                     frames.clone(),
                     iq.clone(),
@@ -442,6 +516,7 @@ fn run_receiver(
 fn run_hardware(
     id: u8,
     info: rtl::DeviceInfo,
+    cfg: config::RxConfig,
     status: Arc<RxStatus>,
     frames: broadcast::Sender<Arc<Vec<u8>>>,
     iq: broadcast::Sender<Arc<Vec<u8>>>,
@@ -466,10 +541,15 @@ fn run_hardware(
     }
 
     let dev = Arc::new(rtl::Device::open(info.index).map_err(|e| anyhow::anyhow!(e))?);
+    let center = if cfg.center_hz > 0 { cfg.center_hz } else { 14_074_000 };
     let (got_center, got_rate) = dev
-        .configure(14_074_000, rate, 0)
+        .configure(center, rate.max(cfg.rate_hz), cfg.ppm)
         .map_err(|e| anyhow::anyhow!(e))?;
-    dev.set_gain(-1.0);
+    dev.set_gain(cfg.gain_db);
+    if cfg.bias_tee {
+        dev.set_bias_tee(true);
+        info!("приёмник #{id}: питание антенны включено");
+    }
 
     let (fmin, fmax) = dev.freq_range();
     status.freq_min.store(fmin, Ordering::Relaxed);

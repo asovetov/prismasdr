@@ -30,6 +30,7 @@ extern "C" {
     fn rtlsdr_get_tuner_gains(dev: *mut RtlsdrDev, gains: *mut c_int) -> c_int;
     fn rtlsdr_get_tuner_type(dev: *mut RtlsdrDev) -> c_int;
     fn rtlsdr_set_direct_sampling(dev: *mut RtlsdrDev, on: c_int) -> c_int;
+    fn rtlsdr_set_bias_tee(dev: *mut RtlsdrDev, on: c_int) -> c_int;
     fn rtlsdr_set_tuner_gain(dev: *mut RtlsdrDev, gain: c_int) -> c_int;
     fn rtlsdr_set_agc_mode(dev: *mut RtlsdrDev, on: c_int) -> c_int;
     fn rtlsdr_set_freq_correction(dev: *mut RtlsdrDev, ppm: c_int) -> c_int;
@@ -197,6 +198,13 @@ impl Device {
 
     /// Усиление ставится только ступенью из списка: произвольное значение
     /// тюнер отвергает, и на шину уходит мусорный обмен.
+    /// Питание антенны по кабелю: включается только по явной просьбе.
+    pub fn set_bias_tee(&self, on: bool) {
+        unsafe {
+            rtlsdr_set_bias_tee(self.raw, if on { 1 } else { 0 });
+        }
+    }
+
     pub fn set_gain(&self, gain_db: f64) {
         unsafe {
             if gain_db < 0.0 {

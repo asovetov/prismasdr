@@ -625,8 +625,34 @@ let aircraft = [];
 let home = null;
 let mapView = null;   // {lat, lon, span} — куда смотрит карта
 
+// темы оформления: только цвета и шрифт, раскладка не меняется
+const THEMES = {
+  night:    {bg:'#0b0e12', panel:'#0f141b', card:'#131820', border:'#1e2530', fg:'#e8edf3', muted:'#8b98a8', accent:'#58c7ff'},
+  coal:     {bg:'#070809', panel:'#0c0e11', card:'#111418', border:'#1b1f25', fg:'#dfe4ea', muted:'#7d868f', accent:'#f0b429'},
+  day:      {bg:'#f4f6f8', panel:'#eaedf1', card:'#ffffff', border:'#d3d9e0', fg:'#12171d', muted:'#5b6672', accent:'#1f6feb'},
+  copper:   {bg:'#120c08', panel:'#1a110b', card:'#221610', border:'#33231a', fg:'#f2e7dc', muted:'#a58f7d', accent:'#e08b4a'},
+  contrast: {bg:'#000000', panel:'#0a0a0a', card:'#141414', border:'#4a4a4a', fg:'#ffffff', muted:'#c8c8c8', accent:'#00e0ff'},
+  prism:    {bg:'#0a0713', panel:'#120d1e', card:'#191226', border:'#2a2040', fg:'#efeaf7', muted:'#9a8fb5', accent:'#a78bfa'},
+};
+
+function applyTheme(name){
+  const t = THEMES[name] || THEMES.night;
+  const root = document.documentElement.style;
+  root.setProperty('--bg', t.bg);
+  root.setProperty('--panel', t.panel);
+  root.setProperty('--card', t.card);
+  root.setProperty('--border', t.border);
+  root.setProperty('--fg', t.fg);
+  root.setProperty('--muted', t.muted);
+  root.setProperty('--accent', t.accent);
+  img = null;
+  drawSpectrum();
+  drawWater();
+}
+
 fetch('/api/where').then(r=>r.json()).then(w=>{
   if (w && w.lat && w.lon) home = {lat: w.lat, lon: w.lon};
+  if (w && w.theme) applyTheme(w.theme);
   drawMap();
 }).catch(()=>{});
 
