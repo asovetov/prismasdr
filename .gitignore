@@ -7,3 +7,6 @@ target
 # локальные настройки и сборка
 target/
 prismasdr.json
+
+# доска задач разработчика
+tools/todo-board/todo.json

@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Задачи</title>
+<style>
+  :root {
+    --bg: #0e1116; --surface: #151a21; --surface-2: #1b222b;
+    --line: #262e39; --text: #e7ebf1; --muted: #939ead;
+    --accent: #38c6e8; --ok: #4ade80; --warn: #fbbf24; --err: #f87171;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 20px 22px 48px;
+    background: var(--bg); color: var(--text);
+    font: 14px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  }
+  header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 14px; }
+  h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  .stamp { color: var(--muted); font-size: 12px; margin-left: auto; }
+
+  .bar { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin-bottom: 6px; }
+  .bar > i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+  .legend { display: flex; gap: 14px; color: var(--muted); font-size: 12px; margin-bottom: 18px; }
+  .legend b { color: var(--text); font-weight: 600; }
+
+  section { margin-bottom: 18px; }
+  h2 {
+    font-size: 12px; text-transform: uppercase; letter-spacing: .06em;
+    color: var(--muted); margin: 0 0 8px; font-weight: 600;
+    display: flex; gap: 8px; align-items: center;
+  }
+  h2 span { color: var(--text); letter-spacing: 0; text-transform: none; font-size: 13px; }
+  h2 em { font-style: normal; color: var(--muted); font-size: 11px; }
+
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  li {
+    display: grid; grid-template-columns: 18px 1fr auto; gap: 10px; align-items: start;
+    padding: 8px 10px; border-radius: 10px; background: var(--surface);
+    border: 1px solid transparent;
+  }
+  li .dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; background: var(--line); }
+  li[data-s="in_progress"] { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+  li[data-s="in_progress"] .dot { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 20%, transparent); }
+  li[data-s="completed"] .dot { background: var(--ok); }
+  li[data-s="completed"] .t { color: var(--muted); text-decoration: line-through; }
+  li[data-s="cancelled"] .dot { background: var(--err); }
+  li[data-s="cancelled"] .t { color: var(--muted); text-decoration: line-through; }
+  .id { font: 11px/1 ui-monospace, monospace; color: var(--muted); padding-top: 3px; }
+  .t { font-size: 13.5px; }
+  .badge { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+  .empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Задачи</h1>
+  <span class="stamp" id="stamp">…</span>
+</header>
+
+<div class="bar"><i id="fill"></i></div>
+<div class="legend">
+  <span>всего <b id="c-total">0</b></span>
+  <span>в работе <b id="c-progress">0</b></span>
+  <span>готово <b id="c-done">0</b></span>
+  <span>осталось <b id="c-left">0</b></span>
+</div>
+
+<main id="board"><p class="empty">Читаю todo.json…</p></main>
+
+<script>
+  const GROUPS = {
+    a: 'Каркас и инфраструктура',
+    b: 'Вьюер и форматы',
+    c: 'Анализ и ремонт',
+    d: 'Подготовка к печати',
+    e: 'Приложения донора',
+    f: 'Магазин и аккаунты',
+    g: 'SEO и контент',
+    h: 'Расширения',
+    i: 'Решения и исследования',
+  };
+  const STATUS = { pending: 'ждёт', in_progress: 'в работе', completed: 'готово', cancelled: 'снято' };
+
+  async function load() {
+    try {
+      const res = await fetch('todo.json?' + Date.now());
+      const data = await res.json();
+      render(data);
+    } catch (e) {
+      document.getElementById('stamp').textContent = 'нет связи с todo.json';
+    }
+  }
+
+  function render(data) {
+    const items = data.items || [];
+    const by = {};
+    for (const it of items) {
+      const g = (it.id || '?')[0];
+      (by[g] ||= []).push(it);
+    }
+
+    const total = items.length;
+    const done = items.filter((i) => i.status === 'completed').length;
+    const prog = items.filter((i) => i.status === 'in_progress').length;
+    const left = total - done - items.filter((i) => i.status === 'cancelled').length;
+
+    document.getElementById('c-total').textContent = total;
+    document.getElementById('c-done').textContent = done;
+    document.getElementById('c-progress').textContent = prog;
+    document.getElementById('c-left').textContent = left;
+    document.getElementById('fill').style.width = total ? (done / total) * 100 + '%' : '0';
+
+    const board = document.getElementById('board');
+    board.innerHTML = '';
+    // Обход по данным, а не по ключам GROUPS: пункт с новой буквой иначе
+    // пропадёт со страницы, хотя счётчик «всего» его считает.
+    for (const key of Object.keys(by).sort()) {
+      const list = by[key];
+      if (!list || !list.length) continue;
+      const doneInGroup = list.filter((i) => i.status === 'completed').length;
+      const section = document.createElement('section');
+      section.innerHTML = `<h2>${key} <span>${GROUPS[key] || 'прочее'}</span> <em>${doneInGroup}/${list.length}</em></h2>`;
+      const ul = document.createElement('ul');
+      for (const it of list) {
+        const li = document.createElement('li');
+        li.dataset.s = it.status;
+        li.innerHTML = `
+          <span class="dot" title="${STATUS[it.status] || it.status}"></span>
+          <span class="t">${it.content}</span>
+          <span class="badge">${it.id}</span>`;
+        ul.appendChild(li);
+      }
+      section.appendChild(ul);
+      board.appendChild(section);
+    }
+
+    const when = data.updated ? new Date(data.updated) : new Date();
+    document.getElementById('stamp').textContent =
+      'обновлено ' + when.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+
+  load();
+  setInterval(load, 2000);
+</script>
+</body>
+</html>
