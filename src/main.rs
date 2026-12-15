@@ -724,6 +724,15 @@ fn run_receiver(
         if let Err(e) = result {
             warn!("приёмник #{id}: {e}");
             step += 1;
+            // Если тюнер не отвечает раз за разом, частить бессмысленно:
+            // R828D в таком состоянии лечится только снятием питания,
+            // а частые переоткрытия заставляют страницу мигать.
+            if step >= 3 {
+                let msg = "тюнер завис: выньте свисток и вставьте заново";
+                *status.last_error.lock().unwrap() = msg.to_string();
+                warn!("приёмник #{id}: {msg}");
+                std::thread::sleep(std::time::Duration::from_secs(20));
+            }
         }
 
         if info.is_some() && !demo && rtl::devices().is_empty() {
