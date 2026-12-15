@@ -74,6 +74,8 @@
   .dec-badge i{width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block}
   .air{background:var(--bg);display:flex;flex-direction:column}
   .air-head{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border);font-size:13px}
+  .air-head select{background:var(--card);border:1px solid var(--border);color:var(--fg);
+    border-radius:8px;padding:3px 6px;font:inherit;font-size:12px;cursor:pointer}
   .air-head button{background:var(--card);border:1px solid var(--border);color:var(--fg);
     border-radius:8px;padding:4px 10px;cursor:pointer;font:inherit}
   /* Проценты от родителя схлопывались в полоску: родитель тянется по содержимому */
@@ -145,6 +147,12 @@
         <strong>Борта в эфире</strong>
         <span class="state" id="airCount"></span>
         <span class="spacer"></span>
+        <span class="state" id="mapAttr" hidden>© OpenStreetMap</span>
+        <select id="baseSel" title="подложка карты">
+          <option value="contours">контуры</option>
+          <option value="osm">OpenStreetMap</option>
+          <option value="none">без подложки</option>
+        </select>
         <button id="airClose">закрыть</button>
       </div>
       <canvas id="map"></canvas>
@@ -1087,6 +1095,90 @@ function renderTable(){
     </tr>`).join('') || '<tr><td colspan="6" style="color:var(--muted)">нет бортов в эфире</td></tr>';
 }
 
+// Подложка карты: контуры из репозитория (по умолчанию) или тайлы OSM.
+// Тайлы тянутся из сети, поэтому режим включается вручную.
+let basemap = localStorage.getItem('basemap') || 'contours';
+const tileCache = new Map();
+
+function tileUrl(z, x, y){
+  return `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
+}
+
+function tileRange(span){
+  // столько уровней, чтобы на экран легло три-четыре тайла
+  const z = Math.max(2, Math.min(12, Math.round(Math.log2(1080 / Math.max(span, 0.05)))));
+  return z;
+}
+
+function drawTiles(mctx, w, h, toXY){
+  const z = tileRange(mapView.span);
+  const n = 2 ** z;
+  const degPerTile = 360 / n;
+
+  // границы видимой области
+  const lonLat = (x, y)=>{
+    const cosLat = Math.max(0.2, Math.cos(mapView.lat * Math.PI / 180));
+    return [
+      mapView.lon + (x - w/2) / w * mapView.span / cosLat,
+      mapView.lat - (y - h/2) / w * mapView.span,
+    ];
+  };
+  const [lonL, latT] = lonLat(0, 0);
+  const [lonR, latB] = lonLat(w, h);
+
+  const x0 = Math.floor((lonL + 180) / degPerTile);
+  const x1 = Math.floor((lonR + 180) / degPerTile);
+  const y0 = Math.max(0, Math.floor((1 - Math.log(Math.tan(Math.max(latT, -85) * Math.PI/180) +
+            1/Math.cos(Math.max(latT, -85) * Math.PI/180)) / Math.PI) / 2 * n));
+  const y1 = Math.min(n - 1, Math.ceil((1 - Math.log(Math.tan(Math.min(latB, 85) * Math.PI/180) +
+            1/Math.cos(Math.min(latB, 85) * Math.PI/180)) / Math.PI) / 2 * n));
+
+  for (let tx = x0; tx <= x1; tx++) {
+    for (let ty = y0; ty <= y1; ty++) {
+      const wx = ((tx % n) + n) % n;
+      const key = `${z}/${wx}/${ty}`;
+      const lon1 = tx * degPerTile - 180;
+      const lon2 = lon1 + degPerTile;
+      const lat1 = tileLat(ty, z);
+      const lat2 = tileLat(ty + 1, z);
+      const [px1, py1] = toXY(lat1, lon1);
+      const [px2, py2] = toXY(lat2, lon2);
+
+      let img = tileCache.get(key);
+      if (!img) {
+        img = new Image();
+        img.src = tileUrl(z, wx, ty);
+        tileCache.set(key, img);
+        img.onload = () => { if (img.complete) drawMap(); };
+      }
+      if (img.complete && img.naturalWidth) {
+        mctx.drawImage(img, px1, py1, px2 - px1, py2 - py1);
+      }
+    }
+  }
+}
+
+function tileLat(y, z){
+  const n = Math.PI - 2 * Math.PI * y / (2 ** z);
+  return 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+}
+
+// Контуры суши лежат рядом, в web/map: наружу за тайлами не ходим
+let worldLand = null;
+fetch('map/land.json')
+  .then(r => r.ok ? r.json() : null)
+  .then(d => { if (d) { worldLand = d; drawMap(); } })
+  .catch(()=>{});
+
+const baseSel = document.getElementById('baseSel');
+baseSel.value = basemap;
+baseSel.addEventListener('change', e=>{
+  basemap = e.target.value;
+  localStorage.setItem('basemap', basemap);
+  document.getElementById('mapAttr').hidden = basemap !== 'osm';
+  drawMap();
+});
+
 function drawMap(){
   if (airPanel.hidden || !map.width) return;
   const w = map.width, h = map.height;
@@ -1121,6 +1213,46 @@ function drawMap(){
     const y = h/2 - (lat - mapView.lat) / span * w;
     return [x, y];
   };
+
+  if (basemap === 'osm') {
+    drawTiles(mctx, w, h, toXY);
+  } else if (basemap === 'contours' && worldLand) {
+    // рамки контуров считаем один раз: без них каждый кадр перебирал бы
+    // полсотни тысяч точек по всему миру
+    if (!worldLand.boxes) {
+      worldLand.boxes = worldLand.map(ring => {
+        let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+        for (const p of ring) {
+          if (p[0] < x0) x0 = p[0];
+          if (p[0] > x1) x1 = p[0];
+          if (p[1] < y0) y0 = p[1];
+          if (p[1] > y1) y1 = p[1];
+        }
+        return [x0, y0, x1, y1];
+      });
+    }
+    const cosLatNow = Math.max(0.2, Math.cos(mapView.lat * Math.PI / 180));
+    const viewLon = mapView.span / cosLatNow;
+    const lonLo = mapView.lon - viewLon, lonHi = mapView.lon + viewLon;
+    const latLo = mapView.lat - mapView.span, latHi = mapView.lat + mapView.span;
+
+    mctx.fillStyle = '#16202a';
+    mctx.strokeStyle = 'rgba(125,165,205,.45)';
+    mctx.lineWidth = 1;
+    worldLand.forEach((ring, i) => {
+      const b = worldLand.boxes[i];
+      if (b[2] < lonLo || b[0] > lonHi || b[3] < latLo || b[1] > latHi) return;
+      mctx.beginPath();
+      let started = false;
+      for (const pt of ring) {
+        const [x, y] = toXY(pt[1], pt[0]);
+        if (!started) { mctx.moveTo(x, y); started = true; } else { mctx.lineTo(x, y); }
+      }
+      mctx.closePath();
+      mctx.fill();
+      mctx.stroke();
+    });
+  }
 
   // сетка градусов
   mctx.strokeStyle = 'rgba(255,255,255,.08)';
