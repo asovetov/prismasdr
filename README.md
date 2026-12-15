@@ -25,10 +25,23 @@
 | [docs/VISION.md](docs/VISION.md) | что делаем, для кого, чего не делаем |
 | [docs/ANALOGS.md](docs/ANALOGS.md) | разбор аналогов: функционал, интерфейс, современность |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | стек, устройство, поток данных, протоколы |
+| [docs/SOURCE-ABI.md](docs/SOURCE-ABI.md) | как подключить свой или самодельный приёмник |
 | [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | требования с числами |
 | [docs/UI-UX.md](docs/UI-UX.md) | экраны, взаимодействие, мобильный режим |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | этапы и что считается готовым |
-| [docs/DECISIONS.md](docs/DECISIONS.md) | принятые решения и допущения |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | принятые решения |
+
+## Железо
+
+Все известные приёмники: RTL-SDR, Airspy, SDRplay, HackRF, LimeSDR, BladeRF,
+PlutoSDR, USRP, RX888, HPSDR, Afedri, ColibriDDC, Web-888, SoftRock. Свои
+самодельные подключаются плагином или по сети — см. `docs/SOURCE-ABI.md`.
+
+## Где живёт
+
+Дома: малина или компьютер рядом с приёмниками. Доступ настраивается: только
+локально, только своя сеть, или всем. Языки — русский и английский, темы —
+тёмная и светлая.
 
 ## Состояние
 
