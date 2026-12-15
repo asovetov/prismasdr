@@ -67,7 +67,8 @@
   .air-head{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border);font-size:13px}
   .air-head button{background:var(--card);border:1px solid var(--border);color:var(--fg);
     border-radius:8px;padding:4px 10px;cursor:pointer;font:inherit}
-  #map{height:46%;flex:none;cursor:grab;background:#070a0e}
+  /* Проценты от родителя схлопывались в полоску: родитель тянется по содержимому */
+  #map{height:clamp(220px, 42vh, 460px);flex:none;cursor:grab;background:#070a0e;display:block}
   .air-table{flex:1;min-height:0;overflow:auto}
   .air-table table{width:100%;border-collapse:collapse;font-size:12px}
   .air-table th,.air-table td{text-align:left;padding:5px 10px;border-bottom:1px solid var(--border)}
@@ -961,8 +962,22 @@ const airPanel = document.getElementById('airPanel');
 const map = document.getElementById('map');
 const mctx = map.getContext('2d');
 
+// ADS-B требует широкой полосы: импульс 0,5 мкс на узкой ставке не виден
+function ensureAdsbRate(){
+  const rx = cur();
+  if (!rx) return;
+  if (Math.abs(rx.center - 1090000000) < 1200000 && rx.rate < 2000000) {
+    rateIdx = 0;
+    lastRateAt = Date.now();
+    if (ws.readyState === 1) ws.send(JSON.stringify({cmd: 'rate', hz: FULL_RATE}));
+    setTimeout(refreshStatus, 800);
+    showMsg('для приёма бортов ставлю полосу 2,4 МГц', false);
+  }
+}
+
 document.getElementById('airBtn').addEventListener('click', ()=>{
   airPanel.hidden = !airPanel.hidden;
+  if (!airPanel.hidden) ensureAdsbRate();
   if (!airPanel.hidden) { fitMap(); drawMap(); }
 });
 document.getElementById('airClose').addEventListener('click', ()=>{ airPanel.hidden = true; });

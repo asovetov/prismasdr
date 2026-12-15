@@ -90,10 +90,12 @@ impl ExternalDecoder {
 
     /// Пишем файл и вызываем программу.
     fn run(&mut self, samples_48k: &[f32]) -> Vec<String> {
+        // jt9 берёт время декода из имени файла, поэтому имя в формате
+        // ГГММДД_ЧЧММСС по UTC, иначе метка в строках будет мусорной
         let path = PathBuf::from(format!(
-            "{}/prisma-{}.wav",
+            "{}/{}.wav",
             std::env::temp_dir().display(),
-            self.cfg.name.to_lowercase().replace(' ', "-")
+            utc_stamp()
         ));
         if write_wav(&path, samples_48k, 12_000).is_err() {
             return vec!["не смог записать звук для декодера".to_string()];
@@ -118,6 +120,24 @@ impl ExternalDecoder {
                 .collect(),
             Err(e) => vec![format!("декодер завершился с ошибкой: {e}")],
         }
+    }
+}
+
+/// Текущее время UTC в виде ГГММДД_ЧЧММСС.
+fn utc_stamp() -> String {
+    unsafe {
+        let now = libc::time(std::ptr::null_mut());
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::gmtime_r(&now, &mut tm);
+        format!(
+            "{:02}{:02}{:02}_{:02}{:02}{:02}",
+            tm.tm_year % 100,
+            tm.tm_mon + 1,
+            tm.tm_mday,
+            tm.tm_hour,
+            tm.tm_min,
+            tm.tm_sec
+        )
     }
 }
 
@@ -193,6 +213,60 @@ mod tests {
         assert_eq!(lines.len(), 2, "строки: {lines:?}");
         assert!(lines[0].contains("R1ABC"), "первая строка: {}", lines[0]);
         std::fs::remove_file(script).ok();
+    }
+
+    /// Полный прогон через jt9: синтезируем сигнал FT8, кормим декодер,
+    /// ждём настоящую строку. Тест пропускается, если jt9 не установлен.
+    #[test]
+    fn decodes_synthetic_ft8_with_jt9() {
+        if std::process::Command::new("which")
+            .arg("ft8sim")
+            .output()
+            .map(|o| !o.status.success())
+            .unwrap_or(true)
+        {
+            eprintln!("ft8sim нет, тест пропущен");
+            return;
+        }
+
+        let dir = std::env::temp_dir();
+        let _ = std::fs::remove_file(dir.join("000000_000001.wav"));
+        let ok = std::process::Command::new("ft8sim")
+            .args(["CQ R1ABC KO59", "1500.0", "0.0", "0.0", "1.0", "1", "-10"])
+            .current_dir(&dir)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        assert!(ok, "ft8sim не отработал");
+
+        // ft8sim пишет 12 кГц: поднимаем до 48 кГц, как приходит с приёмника
+        let raw = std::fs::read(dir.join("000000_000001.wav")).unwrap();
+        let pcm: Vec<f32> = raw[44..]
+            .chunks_exact(2)
+            .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0)
+            .collect();
+        let mut wide = Vec::with_capacity(pcm.len() * 4);
+        for v in pcm {
+            for _ in 0..4 {
+                wide.push(v);
+            }
+        }
+
+        let cfg = ExternalConfig {
+            name: "FT8".into(),
+            program: "jt9".into(),
+            args: "-8 {}".into(),
+            freq_hz: 0,
+            enabled: true,
+            window_s: 0,
+        };
+        let mut dec = ExternalDecoder::new(cfg, 48_000.0);
+        let lines = dec.feed(&wide).expect("декодер должен отработать");
+        let joined = lines.join(" ");
+        assert!(
+            joined.contains("R1ABC"),
+            "jt9 не разобрал синтезированный сигнал: {lines:?}"
+        );
     }
 
     #[test]

@@ -795,6 +795,15 @@ fn run_hardware(
                 last_apply = std::time::Instant::now();
             }
             if let Some(hz) = pending_rate.take() {
+                let center_now = status.center_hz.load(Ordering::Relaxed);
+                let near_adsb = (center_now as i64 - 1_090_000_000).abs() < 1_500_000;
+                if near_adsb && hz < 2_000_000 {
+                    warn!(
+                        "рядом 1090 МГц: полосу не сужаю ниже 2 Мвыб/с, иначе ADS-B не разобрать"
+                    );
+                    last_apply = std::time::Instant::now();
+                    continue;
+                }
                 // Проверено на свистке: между 900 и 300 кГц драйвер ничего не берёт.
                 const OK_RATES: [u32; 9] = [
                     2_400_000, 2_048_000, 1_920_000, 1_536_000, 1_200_000, 1_024_000, 900_001,
@@ -855,6 +864,72 @@ fn run_hardware(
                 let _ = frames.send(frame);
                 let _ = iq.send(Arc::new(chunk.clone()));
 
+                // ADS-B: импульс 0,5 мкс виден только на широкой ставке
+                let rate_now = status.rate_hz.load(Ordering::Relaxed);
+                if rate_now >= 2_000_000 {
+                    msgs.clear();
+                    demod.process(&chunk, rate_now as f64, &mut msgs, &mut fix);
+
+                    if !msgs.is_empty() {
+                        let mut table = table.lock().unwrap();
+                        for m in msgs.iter() {
+                            let entry = table
+                                .entry(m.icao)
+                                .or_insert_with(|| (Aircraft::default(), std::time::Instant::now()));
+                            entry.1 = std::time::Instant::now();
+                            entry.0.icao = format!("{:06X}", m.icao);
+                            if let Some(cs) = m.callsign() {
+                                entry.0.callsign = Some(cs.trim().to_string());
+                            }
+                            if let Some(alt) = m.altitude() {
+                                entry.0.alt_ft = Some(alt);
+                            }
+                            if let Some((kt, hdg)) = m.velocity() {
+                                entry.0.speed_kt = Some(kt);
+                                entry.0.heading = Some(hdg);
+                            }
+                        }
+                        // координаты считаются по паре сообщений, их ведёт demod
+                        if let Some((icao, lat, lon)) = fix {
+                            if let Some(entry) = table.get_mut(&icao) {
+                                entry.0.lat = Some(lat);
+                                entry.0.lon = Some(lon);
+                            }
+                        }
+                        // не держим в таблице то, что давно не слышно
+                        table.retain(|_, (_, seen)| seen.elapsed().as_secs() < 300);
+                    }
+
+                    if last_aircraft.elapsed() >= std::time::Duration::from_secs(1) {
+                        last_aircraft = std::time::Instant::now();
+                        let table = table.lock().unwrap();
+                        let list: Vec<serde_json::Value> = table
+                            .values()
+                            .map(|(ac, seen)| {
+                                serde_json::json!({
+                                    "icao": ac.icao,
+                                    "callsign": ac.callsign,
+                                    "alt_ft": ac.alt_ft,
+                                    "speed_kt": ac.speed_kt,
+                                    "heading": ac.heading,
+                                    "lat": ac.lat,
+                                    "lon": ac.lon,
+                                    "age_s": seen.elapsed().as_secs(),
+                                })
+                            })
+                            .collect();
+                        let msg = serde_json::json!({"cmd": "aircraft", "list": list});
+                        let _ = aircraft.send(Arc::new(msg.to_string()));
+                    }
+                }
+
+                if last_stat.elapsed() >= std::time::Duration::from_secs(30) {
+                    last_stat = std::time::Instant::now();
+                    info!(
+                        "приёмник #{id}: ADS-B преамбул {}, чётность {}, сообщений {}",
+                        demod.preambles, demod.crc_ok, demod.df17
+                    );
+                }
             }
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => break Err(anyhow::anyhow!("поток прерван")),
