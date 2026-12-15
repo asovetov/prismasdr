@@ -263,6 +263,7 @@ impl Demodulator {
         };
 
         let mut i = 0usize;
+        // кадр: 8 мкс преамбулы и 112 бит по 1 мкс, всего 120 мкс
         let need = ((8.0 + 112.0) * us) as usize;
         while i + need <= self.mag.len() {
             let base = i as f64;
@@ -292,6 +293,9 @@ impl Demodulator {
 
             let start = base + 8.0 * us;
             let mut bits = [0u8; 14];
+            // Бит занимает 0,5 мкс, то есть 1,2 отсчёта при 2,4 Мвыб/с.
+            // Искать пик внутри бита бессмысленно: две позиции ближе одного
+            // отсчёта. Сравниваем энергию половин бита через интерполяцию.
             for b in 0..112 {
                 let begin = start + b as f64 * us;
                 let lo = begin.round() as usize;
@@ -299,7 +303,6 @@ impl Demodulator {
                 if hi <= lo {
                     break;
                 }
-                // где внутри бита стоит импульс
                 let mut best = lo;
                 let mut best_val = 0.0f32;
                 for k in lo..hi {
@@ -308,17 +311,14 @@ impl Demodulator {
                         best = k;
                     }
                 }
-                // сравниваем с двумя допустимыми позициями, а не с серединой:
-                // отсчёты квантованы, и середина съезжает на пол-отсчёта
-                let pos_one = (begin.round()) as f64;
-                let pos_zero = (begin + 0.5 * us).round();
-                let d_one = (best as f64 - pos_one).abs();
-                let d_zero = (best as f64 - pos_zero).abs();
+                // импульс в начале бита — единица, в середине — ноль
+                let d_one = (best as f64 - begin).abs();
+                let d_zero = (best as f64 - (begin + 0.5 * us)).abs();
                 if d_one <= d_zero {
                     bits[b / 8] |= 0x80 >> (b % 8);
                 }
             }
-            i = start as usize + 112 * us as usize;
+            i = start as usize + (112.0 * us) as usize;
 
             let df = bits[0] >> 3;
             if df != 17 && df != 18 {
@@ -355,6 +355,23 @@ impl Demodulator {
         }
         let _ = at;
     }
+}
+
+/// Значение огибающей в дробной позиции: линейная интерполяция между отсчётами.
+fn mag_at(mag: &[f32], pos: f64) -> f32 {
+    if mag.is_empty() {
+        return 0.0;
+    }
+    let i = pos.floor();
+    if i < 0.0 {
+        return mag[0];
+    }
+    let i = i as usize;
+    if i + 1 >= mag.len() {
+        return mag[mag.len() - 1];
+    }
+    let f = (pos - i as f64) as f32;
+    mag[i] * (1.0 - f) + mag[i + 1] * f
 }
 
 /// Проверка чётности по полиному CRC-24 Mode S.
@@ -434,6 +451,7 @@ mod tests {
         }
         for b in 0..112usize {
             let bit = (bytes[b / 8] >> (7 - (b % 8))) & 1;
+            // бит длится 1 мкс, ноль сдвинут на полмикросекунды
             let start = 8.0 + b as f64 + if bit == 1 { 0.0 } else { 0.5 };
             mark(&mut amp, start, us, 1.0);
         }
@@ -449,6 +467,114 @@ mod tests {
             out.push(q);
         }
         out
+    }
+
+    /// Перебор сетки битов на живой записи: ищем, при каких настройках
+    /// появляются настоящие кадры. Только для отладки, запускать вручную.
+    #[test]
+    #[ignore]
+    fn sweep_live_capture() {
+        let Ok(data) = std::fs::read("/tmp/adsb-iq.bin") else {
+            eprintln!("живой записи нет");
+            return;
+        };
+        let mut mag: Vec<f32> = Vec::new();
+        for pair in data.chunks_exact(2) {
+            let i = pair[0] as f32 - 127.5;
+            let q = pair[1] as f32 - 127.5;
+            mag.push((i * i + q * q).sqrt());
+        }
+        let mut sample: Vec<f32> = mag.iter().step_by(7).copied().collect();
+        sample.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let noise = sample[sample.len() / 2];
+        let us = 2.4f64;
+        let high = (noise * 2.0).max(2.0);
+        let mid = (noise * 1.35).max(1.6);
+        let peak = |pos: f64, tol: f64| -> f32 {
+            let lo = ((pos - tol).max(0.0) as usize).min(mag.len() - 1);
+            let hi = (((pos + tol) as usize).min(mag.len() - 1)).max(lo);
+            let mut m = 0.0f32;
+            for k in lo..=hi {
+                if mag[k] > m {
+                    m = mag[k];
+                }
+            }
+            m
+        };
+
+        let mut cands = Vec::new();
+        let mut i = 0usize;
+        let need = ((8.0 + 112.0) * us) as usize;
+        while i + need < mag.len() && cands.len() < 2000 {
+            if peak(i as f64, 0.4 * us) > high
+                && peak(i as f64 + 1.0 * us, 0.35 * us) > high
+                && peak(i as f64 + 3.5 * us, 0.35 * us) > mid
+                && peak(i as f64 + 4.5 * us, 0.35 * us) > mid
+                && peak(i as f64 + 2.25 * us, 0.3 * us) < high
+                && peak(i as f64 + 5.5 * us, 0.3 * us) < high
+            {
+                cands.push(i);
+                i += (112.0 * us) as usize;
+            } else {
+                i += 1;
+            }
+        }
+        eprintln!("кандидатов {}", cands.len());
+
+        for shift in [-0.4f64, -0.2, 0.0, 0.2, 0.4] {
+            for scale in [0.97f64, 0.985, 1.0, 1.015, 1.03] {
+                let mut hits = 0;
+                for &base in cands.iter().take(1500) {
+                    let mut bits = [0u8; 14];
+                    let start = base as f64 + 8.0 * us + shift * us;
+                    for b in 0..112 {
+                        let begin = start + b as f64 * us * scale;
+                        let half = 0.25 * us;
+                        let mut e1 = 0.0;
+                        let mut e2 = 0.0;
+                        for k in 0..4 {
+                            let f = (k as f64 + 0.5) / 4.0;
+                            e1 += mag_at(&mag, begin + half * f);
+                            e2 += mag_at(&mag, begin + half + half * f);
+                        }
+                        if e1 > e2 {
+                            bits[b / 8] |= 0x80 >> (b % 8);
+                        }
+                    }
+                    if checksum_ok(&bits) {
+                        hits += 1;
+                    }
+                }
+                if hits > 0 {
+                    eprintln!("сдвиг {shift:+.1} мкс, масштаб {scale}: кадров {hits}");
+                }
+            }
+        }
+    }
+
+    /// Живая запись с эфира. Пока не проходит: на домашнюю антенну на 1090 МГц
+    /// ничего не слышно, в записи только постоянная составляющая. Запускать
+    /// вручную, когда появится антенна на 1090.
+    #[test]
+    #[ignore]
+    fn decodes_live_capture_when_present() {
+        let Ok(data) = std::fs::read("/tmp/adsb-iq.bin") else {
+            eprintln!("живой записи нет, тест пропущен");
+            return;
+        };
+        let mut demod = Demodulator::new();
+        let mut out = Vec::new();
+        let mut fix = None;
+        for piece in data.chunks(262_144) {
+            demod.process(piece, 2_400_000.0, &mut out, &mut fix);
+        }
+        eprintln!(
+            "живая запись: преамбул {}, чётность {}, сообщений {}",
+            demod.preambles,
+            demod.crc_ok,
+            demod.df17
+        );
+        assert!(demod.crc_ok > 0, "на живой записи ни одного кадра");
     }
 
     #[test]

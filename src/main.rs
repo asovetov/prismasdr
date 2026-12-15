@@ -13,7 +13,7 @@ mod external;
 mod pocsag;
 mod rtl;
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use axum::{
@@ -28,6 +28,8 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, mpsc};
 use tower_http::services::ServeDir;
+use tower_http::set_header::SetResponseHeaderLayer;
+use axum::http::{header, HeaderValue};
 use tracing::{info, warn};
 
 const FFT_BINS: usize = 2048;
@@ -44,6 +46,10 @@ struct RxStatus {
     freq_max: AtomicU32,
     alive: AtomicBool,
     device: Mutex<String>,
+    /// счётчики ADS-B: по ним видно, что разбор идёт и что слышно
+    adsb_preambles: AtomicU64,
+    adsb_crc: AtomicU64,
+    adsb_aircraft: AtomicU64,
 }
 
 impl RxStatus {
@@ -243,6 +249,11 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/admin/state", get(api_admin_state))
         .route("/ws", get(ws_handler))
         .fallback_service(ServeDir::new("web"))
+        // страница без кеша: иначе браузер держит старый скрипт и правки не видны
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-cache, must-revalidate"),
+        ))
         .with_state(app_state);
 
     let addr = std::env::var("PRISMA_ADDR").unwrap_or_else(|_| "0.0.0.0:8073".into());
@@ -922,6 +933,10 @@ fn run_hardware(
                         let _ = aircraft.send(Arc::new(msg.to_string()));
                     }
                 }
+
+                status.adsb_preambles.store(demod.preambles, Ordering::Relaxed);
+                status.adsb_crc.store(demod.crc_ok, Ordering::Relaxed);
+                status.adsb_aircraft.store(table.lock().unwrap().len() as u64, Ordering::Relaxed);
 
                 if last_stat.elapsed() >= std::time::Duration::from_secs(30) {
                     last_stat = std::time::Instant::now();
