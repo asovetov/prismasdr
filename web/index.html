@@ -235,7 +235,8 @@ function viewSpan(){
 function displayCenter(){
   const rx = cur();
   if (!rx) return 0;
-  return anchor || rx.center;
+  // экран всегда центрирован на приборе: иначе непонятно, где что
+  return rx.center;
 }
 
 function xToHz(x, w){
@@ -433,14 +434,33 @@ function drawWater(){
   }
   wctx.putImageData(img,0,0);
 
-  if (offsetHz) {
-    const cx = hzToX(rx.center + offsetHz, w);
-    const bw = Math.max(2, (2400 / viewSpan()) * w);
-    wctx.fillStyle = 'rgba(255,255,255,.10)';
+  // Маркер слушателя виден всегда, в том числе когда он ровно в центре:
+  // иначе непонятно, на чём мы стоим и что вообще слушаем
+  {
+    const listen = rx.center + offsetHz;
+    const cx = hzToX(listen, w);
+    const bw = Math.max(3, ((window.__passband || 2400) / viewSpan()) * w);
+    wctx.fillStyle = 'rgba(255,255,255,.12)';
     wctx.fillRect(cx - bw/2, 0, bw, h);
-    wctx.strokeStyle = 'rgba(255,255,255,.85)';
+    wctx.strokeStyle = 'rgba(255,255,255,.9)';
     wctx.lineWidth = 1;
-    wctx.beginPath(); wctx.moveTo(cx, 0); wctx.lineTo(cx, h); wctx.stroke();
+    wctx.beginPath();
+    wctx.moveTo(cx, 0);
+    wctx.lineTo(cx, h);
+    wctx.stroke();
+
+    // подпись частоты слушателя
+    const dprM = w / water.getBoundingClientRect().width;
+    const label = (listen / 1e6).toFixed(3) + ' МГц';
+    wctx.font = `${Math.round(10*dprM)}px system-ui, sans-serif`;
+    const tw = wctx.measureText(label).width + 8 * dprM;
+    let lx = cx + 6 * dprM;
+    if (lx + tw > w) lx = cx - tw - 6 * dprM;
+    wctx.fillStyle = 'rgba(0,0,0,.6)';
+    wctx.fillRect(lx, 4 * dprM, tw, 14 * dprM);
+    wctx.fillStyle = 'rgba(255,255,255,.95)';
+    wctx.textBaseline = 'top';
+    wctx.fillText(label, lx + 4 * dprM, 6 * dprM);
   }
 
   const dpr = w / water.getBoundingClientRect().width;
@@ -582,14 +602,10 @@ function tuneFromCanvas(canvas, e){
   const rx = cur(); if (!rx) return;
   const r = canvas.getBoundingClientRect();
   const hz = xToHz(e.clientX - r.left, r.width);
-  offsetHz = hz - rx.center;
-  if (Math.abs(offsetHz) > rx.rate / 2) {
-    // щёлкнули за пределами захваченной полосы: переставляем прибор сюда,
-    // а центр экрана оставляем на частоте щелчка
-    anchor = hz;
-    offsetHz = 0;
-    tune(hz);
-    return;
+  const limit = rx.rate / 2 - 500;
+  offsetHz = Math.max(-limit, Math.min(limit, hz - rx.center));
+  if (Math.abs(hz - rx.center) > limit) {
+    showMsg('за краем захваченной полосы: двигай полосу шкалой внизу', true);
   }
   freqEl.textContent = fmt(rx.center + offsetHz);
   sendControl();
@@ -1011,13 +1027,19 @@ function addDecode(kind, text, local){
 
 // полоса пропускания
 function pushFilter(){
-  if (ws.readyState !== 1) return;
-  ws.send(JSON.stringify({
-    cmd: 'filter',
-    low_hz: parseFloat(document.getElementById('bwLow').value) || -1200,
-    high_hz: parseFloat(document.getElementById('bwHigh').value) || 1200,
-    taps: parseInt(document.getElementById('slope').value, 10) || 127,
-  }));
+  const low = parseFloat(document.getElementById('bwLow').value) || -1200;
+  const high = parseFloat(document.getElementById('bwHigh').value) || 1200;
+  // по этой ширине рисуем полосу вокруг маркера
+  window.__passband = Math.max(200, high - low);
+  if (ws.readyState === 1) {
+    ws.send(JSON.stringify({
+      cmd: 'filter',
+      low_hz: low,
+      high_hz: high,
+      taps: parseInt(document.getElementById('slope').value, 10) || 127,
+    }));
+  }
+  redraw();
 }
 ['bwLow', 'bwHigh', 'slope'].forEach(id=>{
   document.getElementById(id).addEventListener('change', pushFilter);
@@ -1072,12 +1094,17 @@ const mctx = map.getContext('2d');
 function ensureAdsbRate(){
   const rx = cur();
   if (!rx) return;
-  // борта живут на 1090 МГц и требуют широкой полосы: импульс 0,5 мкс
-  if (Math.abs(rx.center - 1090000000) > 1200000) {
+  // Борта живут на 1090 МГц. Ставим прибор туда, слушателя — ровно в центр,
+  // полосу — полную. Каждое открытие, а не только первое.
+  offsetHz = 0;
+  if (Math.abs(rx.center - 1090000000) > 1000) {
     tune(1090000000);
-    showMsg('настроился на 1090 МГц, это частота бортов', false);
   }
   setRate(FULL_RATE);
+  freqEl.textContent = fmt(1090000000);
+  sendControl();
+  showMsg('1090 МГц, слушаю центр полосы', false);
+  setTimeout(()=>{ redraw(); drawMap(); }, 400);
 }
 
 document.getElementById('airBtn').addEventListener('click', ()=>{

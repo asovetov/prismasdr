@@ -175,30 +175,26 @@ impl Device {
         unsafe {
             if prev != direct {
                 rtlsdr_set_direct_sampling(self.raw, direct as i32);
-                // после смены режима чип надо настроить заново: иначе ФАПЧ
-                // не захватывает и перестройка отвергается впустую
-                let rate = rtlsdr_get_sample_rate(self.raw);
-                if rate > 0 {
-                    rtlsdr_set_sample_rate(self.raw, rate);
-                }
-                rtlsdr_reset_buffer(self.raw);
             }
+            // Частоту дискретизации подаём перед каждой настройкой, а не только
+            // при смене режима: после неё R828D пересчитывает делители, и без
+            // этого ФАПЧ на 1090 МГц не захватывает и чип залипает.
+            let rate = rtlsdr_get_sample_rate(self.raw);
+            if rate > 0 {
+                rtlsdr_set_sample_rate(self.raw, rate);
+            }
+            rtlsdr_reset_buffer(self.raw);
 
-            // ФАПЧ R828D иногда не ловит с первого раза, особенно после КВ
-            let mut rc = -1;
-            for attempt in 0..4 {
-                rc = rtlsdr_set_center_freq(self.raw, hz);
-                if rc == 0 {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(80 + attempt * 120));
+            let mut rc = rtlsdr_set_center_freq(self.raw, hz);
+            if rc != 0 {
+                // одна повторная попытка: больше нельзя, каждый отказ
+                // ухудшает состояние чипа
+                std::thread::sleep(std::time::Duration::from_millis(120));
                 rtlsdr_set_sample_rate(self.raw, rtlsdr_get_sample_rate(self.raw));
+                rc = rtlsdr_set_center_freq(self.raw, hz);
             }
             if rc != 0 {
-                return Err(format!(
-                    "тюнер не принял {:.3} МГц после четырёх попыток",
-                    hz as f64 / 1e6
-                ));
+                return Err(format!("тюнер не принял {:.3} МГц", hz as f64 / 1e6));
             }
             Ok(rtlsdr_get_center_freq(self.raw))
         }
