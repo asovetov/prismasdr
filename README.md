@@ -27,6 +27,7 @@
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | стек, устройство, поток данных, протоколы |
 | [docs/SOURCE-ABI.md](docs/SOURCE-ABI.md) | как подключить свой или самодельный приёмник |
 | [docs/RTL-EEPROM.md](docs/RTL-EEPROM.md) | серийники свистков: чтение и запись EEPROM своим кодом |
+| [docs/SETTINGS.md](docs/SETTINGS.md) | полоса обзора, дискретизация и каталог настроек из аналогов |
 | [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | требования с числами |
 | [docs/UI-UX.md](docs/UI-UX.md) | экраны, взаимодействие, мобильный режим |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | этапы и что считается готовым |
