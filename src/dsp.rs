@@ -80,10 +80,11 @@ impl Spectrum {
     }
 }
 
-/// Упаковка кадра водопада: заголовок и бины одним байтом.
-pub fn pack_frame(center_hz: u32, bins: &[f32]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(8 + bins.len());
+/// Упаковка кадра водопада: тип, номер приёмника, частота, число бинов, бины.
+pub fn pack_frame(rx_id: u8, center_hz: u32, bins: &[f32]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(9 + bins.len());
     out.push(0x01); // тип «спектр»
+    out.push(rx_id);
     out.extend_from_slice(&center_hz.to_le_bytes());
     out.extend_from_slice(&(bins.len() as u16).to_le_bytes());
     out.push(0);

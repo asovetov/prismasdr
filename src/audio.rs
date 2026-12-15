@@ -192,8 +192,10 @@ impl Channel {
     /// iq — байты I,Q со знаком. audio — сюда пишется звук.
     pub fn process(&mut self, iq: &[u8], audio: &mut Vec<f32>) {
         for pair in iq.chunks_exact(2) {
-            let i = pair[0] as i8 as f32 / 128.0;
-            let q = pair[1] as i8 as f32 / 128.0;
+            // RTL-SDR отдаёт беззнаковые отсчёты со смещением 127,5:
+            // читать их как знаковые нельзя, получится мусор вместо сигнала
+            let i = (pair[0] as f32 - 127.5) / 128.0;
+            let q = (pair[1] as f32 - 127.5) / 128.0;
 
             // перенос на нулевую частоту
             let (s, c) = self.nco_phase.sin_cos();
@@ -288,8 +290,8 @@ mod tests {
     fn to_bytes(iq: &[(f32, f32)]) -> Vec<u8> {
         let mut out = Vec::with_capacity(iq.len() * 2);
         for &(i, q) in iq {
-            out.push(((i * 127.0) as i32).clamp(-128, 127) as i8 as u8);
-            out.push(((q * 127.0) as i32).clamp(-128, 127) as i8 as u8);
+            out.push((((i * 127.0) as i32).clamp(-128, 127) + 128) as u8);
+            out.push((((q * 127.0) as i32).clamp(-128, 127) + 128) as u8);
         }
         out
     }

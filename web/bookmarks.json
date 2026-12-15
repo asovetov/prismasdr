@@ -1,0 +1,2739 @@
+[
+{
+"name": "DCF77",
+"hz": 77500,
+"mode": "AM",
+"group": "время",
+"source": "наши"
+},
+{
+"name": "DDH47",
+"hz": 146300,
+"mode": "RTTY450",
+"group": "море",
+"source": "OpenWebRX+"
+},
+{
+"name": "NAVTEX",
+"hz": 489000,
+"mode": "SITORB",
+"group": "море",
+"source": "OpenWebRX+"
+},
+{
+"name": "NAVTEX",
+"hz": 517000,
+"mode": "SITORB",
+"group": "море",
+"source": "OpenWebRX+"
+},
+{
+"name": "FT8 160 м",
+"hz": 1840000,
+"mode": "USB",
+"group": "цифра",
+"source": "наши"
+},
+{
+"name": "DSC",
+"hz": 2186500,
+"mode": "DSC",
+"group": "море",
+"source": "OpenWebRX+"
+},
+{
+"name": "Time - WWV, WWVH, BPM",
+"hz": 2500000,
+"mode": "USB",
+"group": "общее",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-10 - Muan",
+"hz": 2941000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-9 - Barrow",
+"hz": 2944000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-9 - Barrow",
+"hz": 2992000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-7 - Shannon",
+"hz": 2998000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-9 - Barrow",
+"hz": 3007000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "Goose - night",
+"hz": 3012000,
+"mode": "USB",
+"group": "общее",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-8 - Johannesburg",
+"hz": 3016000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "D Marker - Fazan-37",
+"hz": 3240000,
+"mode": "USB",
+"group": "общее",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-7 - Shannon",
+"hz": 3455000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-9 - Barrow",
+"hz": 3497000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "FT8 80 м",
+"hz": 3573000,
+"mode": "USB",
+"group": "цифра",
+"source": "наши"
+},
+{
+"name": "Pip - night",
+"hz": 3756000,
+"mode": "USB",
+"group": "общее",
+"source": "OpenWebRX+"
+},
+{
+"name": "Squeaky Wheel - night",
+"hz": 3828000,
+"mode": "USB",
+"group": "общее",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-3 - Reykjavik",
+"hz": 3900000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "Air Horn",
+"hz": 4020000,
+"mode": "USB",
+"group": "общее",
+"source": "OpenWebRX+"
+},
+{
+"name": "T Marker - Osnova-98",
+"hz": 4182000,
+"mode": "USB",
+"group": "общее",
+"source": "OpenWebRX+"
+},
+{
+"name": "DSC",
+"hz": 4206500,
+"mode": "DSC",
+"group": "море",
+"source": "OpenWebRX+"
+},
+{
+"name": "NAVTEX",
+"hz": 4208500,
+"mode": "SITORB",
+"group": "море",
+"source": "OpenWebRX+"
+},
+{
+"name": "MSI",
+"hz": 4209000,
+"mode": "SITORB",
+"group": "море",
+"source": "OpenWebRX+"
+},
+{
+"name": "Goose - day",
+"hz": 4310000,
+"mode": "USB",
+"group": "общее",
+"source": "OpenWebRX+"
+},
+{
+"name": "DDK2",
+"hz": 4582000,
+"mode": "RTTY450",
+"group": "море",
+"source": "OpenWebRX+"
+},
+{
+"name": "Buzzer - UVB-76",
+"hz": 4625000,
+"mode": "USB",
+"group": "общее",
+"source": "OpenWebRX+"
+},
+{
+"name": "Военный маяк КВ",
+"hz": 4625000,
+"mode": "USB",
+"group": "общее",
+"source": "наши"
+},
+{
+"name": "GS-9 - Barrow",
+"hz": 4654000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-13 - Santa Cruz",
+"hz": 4660000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-8 - Johannesburg",
+"hz": 4681000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-9 - Barrow",
+"hz": 4687000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "HFGCS - USAF",
+"hz": 4724000,
+"mode": "USB",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "Time - RWM",
+"hz": 4996000,
+"mode": "CW",
+"group": "общее",
+"source": "OpenWebRX+"
+},
+{
+"name": "Time - EBC",
+"hz": 4998000,
+"mode": "CW",
+"group": "общее",
+"source": "OpenWebRX+"
+},
+{
+"name": "Time - WWV, WWVH, BPM",
+"hz": 5000000,
+"mode": "USB",
+"group": "общее",
+"source": "OpenWebRX+"
+},
+{
+"name": "Pip - day",
+"hz": 5448000,
+"mode": "USB",
+"group": "общее",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-16 - Agana",
+"hz": 5451000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "Squeaky Wheel - day",
+"hz": 5473000,
+"mode": "USB",
+"group": "общее",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-10 - Muan",
+"hz": 5502000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-1 - San Francisco",
+"hz": 5508000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-2 - Molokai",
+"hz": 5514000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-8 - Johannesburg",
+"hz": 5529000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-9 - Barrow",
+"hz": 5529000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-9 - Barrow",
+"hz": 5538000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-9 - Barrow",
+"hz": 5544000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-15 - Al Muharraq",
+"hz": 5544000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-7 - Shannon",
+"hz": 5547000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-5 - Auckland",
+"hz": 5583000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-11 - Albrook",
+"hz": 5589000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-14 - Krasnoyarsk",
+"hz": 5622000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-4 - Riverhead",
+"hz": 5652000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-6 - Hat Yai",
+"hz": 5655000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-3 - Reykjavik",
+"hz": 5720000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "DSC",
+"hz": 6311000,
+"mode": "DSC",
+"group": "море",
+"source": "OpenWebRX+"
+},
+{
+"name": "MSI",
+"hz": 6313000,
+"mode": "SITORB",
+"group": "море",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-17 - Gran Canarias",
+"hz": 6529000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-7 - Shannon",
+"hz": 6532000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-5 - Auckland",
+"hz": 6535000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-6 - Hat Yai",
+"hz": 6535000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-1 - San Francisco",
+"hz": 6559000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-2 - Molokai",
+"hz": 6565000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-11 - Albrook",
+"hz": 6589000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-14 - Krasnoyarsk",
+"hz": 6596000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-10 - Muan",
+"hz": 6619000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-13 - Santa Cruz",
+"hz": 6628000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-9 - Barrow",
+"hz": 6646000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-16 - Agana",
+"hz": 6652000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-4 - Riverhead",
+"hz": 6661000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-3 - Reykjavik",
+"hz": 6712000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "WSPR 40 м",
+"hz": 7038600,
+"mode": "USB",
+"group": "цифра",
+"source": "наши"
+},
+{
+"name": "FT8 40 м",
+"hz": 7074000,
+"mode": "USB",
+"group": "цифра",
+"source": "наши"
+},
+{
+"name": "DDH7",
+"hz": 7645000,
+"mode": "RTTY450",
+"group": "море",
+"source": "OpenWebRX+"
+},
+{
+"name": "DSC",
+"hz": 8413500,
+"mode": "DSC",
+"group": "море",
+"source": "OpenWebRX+"
+},
+{
+"name": "MSI",
+"hz": 8415500,
+"mode": "SITORB",
+"group": "море",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-6 - Hat Yai",
+"hz": 8825000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-8 - Johannesburg",
+"hz": 8834000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-7 - Shannon",
+"hz": 8843000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-15 - Al Muharraq",
+"hz": 8885000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-14 - Krasnoyarsk",
+"hz": 8886000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-11 - Albrook",
+"hz": 8894000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-2 - Molokai",
+"hz": 8912000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-4 - Riverhead",
+"hz": 8912000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-5 - Auckland",
+"hz": 8921000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-1 - San Francisco",
+"hz": 8927000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-9 - Barrow",
+"hz": 8927000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-16 - Agana",
+"hz": 8927000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-2 - Molokai",
+"hz": 8936000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-9 - Barrow",
+"hz": 8936000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-10 - Muan",
+"hz": 8939000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-7 - Shannon",
+"hz": 8942000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-17 - Gran Canarias",
+"hz": 8948000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-13 - Santa Cruz",
+"hz": 8957000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-3 - Reykjavik",
+"hz": 8977000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "HFGCS - USAF",
+"hz": 8992000,
+"mode": "USB",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "Time - RWM",
+"hz": 9996000,
+"mode": "CW",
+"group": "общее",
+"source": "OpenWebRX+"
+},
+{
+"name": "Time - WWV, WWVH, BPM",
+"hz": 10000000,
+"mode": "USB",
+"group": "общее",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-2 - Molokai",
+"hz": 10027000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-9 - Barrow",
+"hz": 10027000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-10 - Muan",
+"hz": 10060000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-11 - Albrook",
+"hz": 10063000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-6 - Hat Yai",
+"hz": 10066000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-15 - Al Muharraq",
+"hz": 10075000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-1 - San Francisco",
+"hz": 10081000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-7 - Shannon",
+"hz": 10081000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-5 - Auckland",
+"hz": 10084000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-14 - Krasnoyarsk",
+"hz": 10087000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-9 - Barrow",
+"hz": 10093000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "DDK9",
+"hz": 10099800,
+"mode": "RTTY450",
+"group": "море",
+"source": "OpenWebRX+"
+},
+{
+"name": "FT8 30 м",
+"hz": 10136000,
+"mode": "USB",
+"group": "цифра",
+"source": "наши"
+},
+{
+"name": "DDH9",
+"hz": 11038000,
+"mode": "RTTY450",
+"group": "море",
+"source": "OpenWebRX+"
+},
+{
+"name": "HFGCS - USAF",
+"hz": 11175000,
+"mode": "USB",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-3 - Reykjavik",
+"hz": 11184000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "CAF - Canada",
+"hz": 11232000,
+"mode": "USB",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-16 - Agana",
+"hz": 11306000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-2 - Molokai",
+"hz": 11312000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-13 - Santa Cruz",
+"hz": 11318000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-8 - Johannesburg",
+"hz": 11321000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-1 - San Francisco",
+"hz": 11327000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-2 - Molokai",
+"hz": 11348000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-17 - Gran Canarias",
+"hz": 11348000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-9 - Barrow",
+"hz": 11354000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-7 - Shannon",
+"hz": 11384000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-4 - Riverhead",
+"hz": 11387000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "Time - PLC",
+"hz": 11440000,
+"mode": "USB",
+"group": "общее",
+"source": "OpenWebRX+"
+},
+{
+"name": "DSC",
+"hz": 12576000,
+"mode": "DSC",
+"group": "море",
+"source": "OpenWebRX+"
+},
+{
+"name": "MSI",
+"hz": 12578000,
+"mode": "SITORB",
+"group": "море",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-11 - Albrook",
+"hz": 13264000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-6 - Hat Yai",
+"hz": 13270000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-1 - San Francisco",
+"hz": 13276000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-2 - Molokai",
+"hz": 13276000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-4 - Riverhead",
+"hz": 13276000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-17 - Gran Canarias",
+"hz": 13303000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-2 - Molokai",
+"hz": 13312000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-16 - Agana",
+"hz": 13312000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-13 - Santa Cruz",
+"hz": 13315000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-8 - Johannesburg",
+"hz": 13321000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-14 - Krasnoyarsk",
+"hz": 13321000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-2 - Molokai",
+"hz": 13324000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-10 - Muan",
+"hz": 13342000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-5 - Auckland",
+"hz": 13351000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-15 - Al Muharraq",
+"hz": 13354000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "MARS - USAF",
+"hz": 13927000,
+"mode": "USB",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "FT8 20 м",
+"hz": 14074000,
+"mode": "USB",
+"group": "цифра",
+"source": "наши"
+},
+{
+"name": "WSPR 20 м",
+"hz": 14095600,
+"mode": "USB",
+"group": "цифра",
+"source": "наши"
+},
+{
+"name": "MARS - USN",
+"hz": 14441000,
+"mode": "USB",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "DDH8",
+"hz": 14466300,
+"mode": "RTTY450",
+"group": "море",
+"source": "OpenWebRX+"
+},
+{
+"name": "Time - RWM",
+"hz": 14996000,
+"mode": "CW",
+"group": "общее",
+"source": "OpenWebRX+"
+},
+{
+"name": "Time - WWV, WWVH, BPM",
+"hz": 15000000,
+"mode": "USB",
+"group": "общее",
+"source": "OpenWebRX+"
+},
+{
+"name": "Time - EBC",
+"hz": 15006000,
+"mode": "CW",
+"group": "общее",
+"source": "OpenWebRX+"
+},
+{
+"name": "HFGCS - USAF",
+"hz": 15016000,
+"mode": "USB",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-3 - Reykjavik",
+"hz": 15025000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "DSC",
+"hz": 16803500,
+"mode": "DSC",
+"group": "море",
+"source": "OpenWebRX+"
+},
+{
+"name": "MSI",
+"hz": 16805500,
+"mode": "SITORB",
+"group": "море",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-11 - Albrook",
+"hz": 17901000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-14 - Krasnoyarsk",
+"hz": 17912000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-5 - Auckland",
+"hz": 17916000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-13 - Santa Cruz",
+"hz": 17916000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-1 - San Francisco",
+"hz": 17919000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-2 - Molokai",
+"hz": 17919000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-4 - Riverhead",
+"hz": 17919000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-9 - Barrow",
+"hz": 17919000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-16 - Agana",
+"hz": 17919000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-8 - Johannesburg",
+"hz": 17922000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-6 - Hat Yai",
+"hz": 17928000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-17 - Gran Canarias",
+"hz": 17928000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-9 - Barrow",
+"hz": 17934000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-10 - Muan",
+"hz": 17958000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-15 - Al Muharraq",
+"hz": 17967000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-3 - Reykjavik",
+"hz": 17985000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "FT8 17 м",
+"hz": 18100000,
+"mode": "USB",
+"group": "цифра",
+"source": "наши"
+},
+{
+"name": "MSI",
+"hz": 19679500,
+"mode": "SITORB",
+"group": "море",
+"source": "OpenWebRX+"
+},
+{
+"name": "Time - WWV",
+"hz": 20000000,
+"mode": "USB",
+"group": "общее",
+"source": "OpenWebRX+"
+},
+{
+"name": "FT8 15 м",
+"hz": 21074000,
+"mode": "USB",
+"group": "цифра",
+"source": "наши"
+},
+{
+"name": "GS-9 - Barrow",
+"hz": 21928000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-16 - Agana",
+"hz": 21928000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-4 - Riverhead",
+"hz": 21931000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-10 - Muan",
+"hz": 21931000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-1 - San Francisco",
+"hz": 21934000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-2 - Molokai",
+"hz": 21937000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-9 - Barrow",
+"hz": 21937000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-6 - Hat Yai",
+"hz": 21949000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-8 - Johannesburg",
+"hz": 21949000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-17 - Gran Canarias",
+"hz": 21955000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-15 - Al Muharraq",
+"hz": 21982000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-14 - Krasnoyarsk",
+"hz": 21990000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "GS-13 - Santa Cruz",
+"hz": 21997000,
+"mode": "HFDL",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "MSI",
+"hz": 22375000,
+"mode": "SITORB",
+"group": "море",
+"source": "OpenWebRX+"
+},
+{
+"name": "FT8 12 м",
+"hz": 24915000,
+"mode": "USB",
+"group": "цифра",
+"source": "наши"
+},
+{
+"name": "Time - WWV, OIZ",
+"hz": 25000000,
+"mode": "USB",
+"group": "общее",
+"source": "OpenWebRX+"
+},
+{
+"name": "MSI",
+"hz": 26099500,
+"mode": "SITORB",
+"group": "море",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB1",
+"hz": 26965000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB2",
+"hz": 26975000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB3",
+"hz": 26985000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB4",
+"hz": 27005000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB5",
+"hz": 27015000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB6",
+"hz": 27025000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB7",
+"hz": 27035000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB8",
+"hz": 27055000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB9",
+"hz": 27065000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB10",
+"hz": 27075000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB11",
+"hz": 27085000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB12",
+"hz": 27105000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB13",
+"hz": 27115000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB14",
+"hz": 27125000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB15",
+"hz": 27135000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB16",
+"hz": 27155000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB17",
+"hz": 27165000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB18",
+"hz": 27175000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB19",
+"hz": 27185000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB20",
+"hz": 27205000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB21",
+"hz": 27215000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB22",
+"hz": 27225000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB24",
+"hz": 27235000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB25",
+"hz": 27245000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB23",
+"hz": 27255000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB26",
+"hz": 27265000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB27",
+"hz": 27275000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB28",
+"hz": 27285000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB29",
+"hz": 27295000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB30",
+"hz": 27305000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB31",
+"hz": 27315000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB32",
+"hz": 27325000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB33",
+"hz": 27335000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB34",
+"hz": 27345000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB35",
+"hz": 27355000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB36",
+"hz": 27365000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB37",
+"hz": 27375000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB38",
+"hz": 27385000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB39",
+"hz": 27395000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "CB40",
+"hz": 27405000,
+"mode": "NFM",
+"group": "си-би",
+"source": "OpenWebRX+"
+},
+{
+"name": "FT8 10 м",
+"hz": 28074000,
+"mode": "USB",
+"group": "цифра",
+"source": "наши"
+},
+{
+"name": "Вещание 100",
+"hz": 100000000,
+"mode": "WFM",
+"group": "вещание",
+"source": "наши"
+},
+{
+"name": "Emergency",
+"hz": 121500000,
+"mode": "AM",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "ACARS - USA & Canada 3",
+"hz": 129125000,
+"mode": "ACARS",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "ACARS - USA & Canada 2",
+"hz": 130025000,
+"mode": "ACARS",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "ACARS - USA 3",
+"hz": 130425000,
+"mode": "ACARS",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "ACARS - USA & Canada 4",
+"hz": 130450000,
+"mode": "ACARS",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "ACARS - USA 4",
+"hz": 131125000,
+"mode": "ACARS",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "ACARS - Japan",
+"hz": 131450000,
+"mode": "ACARS",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "ACARS - AirCanada",
+"hz": 131475000,
+"mode": "ACARS",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "ACARS - Europe 2",
+"hz": 131525000,
+"mode": "ACARS",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "ACARS - Worldwide",
+"hz": 131550000,
+"mode": "ACARS",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "ACARS - Europe",
+"hz": 131725000,
+"mode": "ACARS",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "ACARS - Europe 5",
+"hz": 131825000,
+"mode": "ACARS",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "ACARS - Europe 4",
+"hz": 131850000,
+"mode": "ACARS",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "ARINC - USA",
+"hz": 136650000,
+"mode": "VDL2",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "ACARS - Delta & JetBlue",
+"hz": 136675000,
+"mode": "ACARS",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "ACARS - USA 5",
+"hz": 136700000,
+"mode": "ACARS",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "ARINC - USA",
+"hz": 136700000,
+"mode": "VDL2",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "ACARS - Delta",
+"hz": 136725000,
+"mode": "ACARS",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "ARINC - Europe",
+"hz": 136725000,
+"mode": "VDL2",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "ACARS - USA 6",
+"hz": 136750000,
+"mode": "ACARS",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "ACARS - Airlines",
+"hz": 136775000,
+"mode": "ACARS",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "SITA - Europe",
+"hz": 136775000,
+"mode": "VDL2",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "ACARS - USA 7",
+"hz": 136800000,
+"mode": "ACARS",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "SITA - USA",
+"hz": 136800000,
+"mode": "VDL2",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "ARINC - Europe",
+"hz": 136825000,
+"mode": "VDL2",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "SITA - North America",
+"hz": 136850000,
+"mode": "ACARS",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "SITA - Europe",
+"hz": 136875000,
+"mode": "VDL2",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "ACARS - Europe 3",
+"hz": 136900000,
+"mode": "ACARS",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "SITA & ARINC - Worldwide",
+"hz": 136975000,
+"mode": "VDL2",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "Вызов 2 м",
+"hz": 145500000,
+"mode": "NFM",
+"group": "связь",
+"source": "наши"
+},
+{
+"name": "FN1",
+"hz": 149025000,
+"mode": "NFM",
+"group": "Freenet",
+"source": "OpenWebRX+"
+},
+{
+"name": "FN2",
+"hz": 149037500,
+"mode": "NFM",
+"group": "Freenet",
+"source": "OpenWebRX+"
+},
+{
+"name": "FN3",
+"hz": 149050000,
+"mode": "NFM",
+"group": "Freenet",
+"source": "OpenWebRX+"
+},
+{
+"name": "FN4",
+"hz": 149087500,
+"mode": "NFM",
+"group": "Freenet",
+"source": "OpenWebRX+"
+},
+{
+"name": "FN5",
+"hz": 149100000,
+"mode": "NFM",
+"group": "Freenet",
+"source": "OpenWebRX+"
+},
+{
+"name": "FN6",
+"hz": 149112500,
+"mode": "NFM",
+"group": "Freenet",
+"source": "OpenWebRX+"
+},
+{
+"name": "DSC",
+"hz": 156524000,
+"mode": "DSC",
+"group": "море",
+"source": "OpenWebRX+"
+},
+{
+"name": "Emergency",
+"hz": 243000000,
+"mode": "AM",
+"group": "авиация",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD1",
+"hz": 433075000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD2",
+"hz": 433100000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD3",
+"hz": 433125000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD4",
+"hz": 433150000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD5",
+"hz": 433175000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD6",
+"hz": 433200000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD7",
+"hz": 433225000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD8",
+"hz": 433250000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD9",
+"hz": 433275000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD10",
+"hz": 433300000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD11",
+"hz": 433325000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD12",
+"hz": 433350000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD13",
+"hz": 433375000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD14",
+"hz": 433400000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD15",
+"hz": 433425000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD16",
+"hz": 433450000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD17",
+"hz": 433475000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD18",
+"hz": 433500000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "Вызов 70 см",
+"hz": 433500000,
+"mode": "NFM",
+"group": "связь",
+"source": "наши"
+},
+{
+"name": "LPD19",
+"hz": 433525000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD20",
+"hz": 433550000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD21",
+"hz": 433575000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD22",
+"hz": 433600000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD23",
+"hz": 433625000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD24",
+"hz": 433650000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD25",
+"hz": 433675000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD26",
+"hz": 433700000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD27",
+"hz": 433725000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD28",
+"hz": 433750000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD29",
+"hz": 433775000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD30",
+"hz": 433800000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD31",
+"hz": 433825000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD32",
+"hz": 433850000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD33",
+"hz": 433875000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD34",
+"hz": 433900000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD35",
+"hz": 433925000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD36",
+"hz": 433950000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD37",
+"hz": 433975000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD38",
+"hz": 434000000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD39",
+"hz": 434025000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD40",
+"hz": 434050000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD41",
+"hz": 434075000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD42",
+"hz": 434100000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD43",
+"hz": 434125000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD44",
+"hz": 434150000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD45",
+"hz": 434175000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD46",
+"hz": 434200000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD47",
+"hz": 434225000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD48",
+"hz": 434250000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD49",
+"hz": 434275000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD50",
+"hz": 434300000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD51",
+"hz": 434325000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD52",
+"hz": 434350000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD53",
+"hz": 434375000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD54",
+"hz": 434400000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD55",
+"hz": 434425000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD56",
+"hz": 434450000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD57",
+"hz": 434475000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD58",
+"hz": 434500000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD59",
+"hz": 434525000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD60",
+"hz": 434550000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD61",
+"hz": 434575000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD62",
+"hz": 434600000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD63",
+"hz": 434625000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD64",
+"hz": 434650000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD65",
+"hz": 434675000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD66",
+"hz": 434700000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD67",
+"hz": 434725000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD68",
+"hz": 434750000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "LPD69",
+"hz": 434775000,
+"mode": "NFM",
+"group": "LPD",
+"source": "OpenWebRX+"
+},
+{
+"name": "PMR1",
+"hz": 446006250,
+"mode": "NFM",
+"group": "PMR",
+"source": "OpenWebRX+"
+},
+{
+"name": "PMR2",
+"hz": 446018750,
+"mode": "NFM",
+"group": "PMR",
+"source": "OpenWebRX+"
+},
+{
+"name": "PMR3",
+"hz": 446031250,
+"mode": "NFM",
+"group": "PMR",
+"source": "OpenWebRX+"
+},
+{
+"name": "PMR4",
+"hz": 446043750,
+"mode": "NFM",
+"group": "PMR",
+"source": "OpenWebRX+"
+},
+{
+"name": "PMR5",
+"hz": 446056250,
+"mode": "NFM",
+"group": "PMR",
+"source": "OpenWebRX+"
+},
+{
+"name": "PMR6",
+"hz": 446068750,
+"mode": "NFM",
+"group": "PMR",
+"source": "OpenWebRX+"
+},
+{
+"name": "PMR7",
+"hz": 446081250,
+"mode": "NFM",
+"group": "PMR",
+"source": "OpenWebRX+"
+},
+{
+"name": "PMR8",
+"hz": 446093750,
+"mode": "NFM",
+"group": "PMR",
+"source": "OpenWebRX+"
+},
+{
+"name": "PMR 8",
+"hz": 446093750,
+"mode": "NFM",
+"group": "связь",
+"source": "наши"
+},
+{
+"name": "PMR9",
+"hz": 446106250,
+"mode": "NFM",
+"group": "PMR",
+"source": "OpenWebRX+"
+},
+{
+"name": "PMR10",
+"hz": 446118750,
+"mode": "NFM",
+"group": "PMR",
+"source": "OpenWebRX+"
+},
+{
+"name": "PMR11",
+"hz": 446131250,
+"mode": "NFM",
+"group": "PMR",
+"source": "OpenWebRX+"
+},
+{
+"name": "PMR12",
+"hz": 446143750,
+"mode": "NFM",
+"group": "PMR",
+"source": "OpenWebRX+"
+},
+{
+"name": "PMR13",
+"hz": 446156250,
+"mode": "NFM",
+"group": "PMR",
+"source": "OpenWebRX+"
+},
+{
+"name": "PMR14",
+"hz": 446168750,
+"mode": "NFM",
+"group": "PMR",
+"source": "OpenWebRX+"
+},
+{
+"name": "PMR15",
+"hz": 446181250,
+"mode": "NFM",
+"group": "PMR",
+"source": "OpenWebRX+"
+},
+{
+"name": "PMR16",
+"hz": 446193750,
+"mode": "NFM",
+"group": "PMR",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS15",
+"hz": 462550000,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS1",
+"hz": 462562500,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS16",
+"hz": 462575000,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS2",
+"hz": 462587500,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS17",
+"hz": 462600000,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS3",
+"hz": 462612500,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS18",
+"hz": 462625000,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS4",
+"hz": 462637500,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS19",
+"hz": 462650000,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS5",
+"hz": 462662500,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS20",
+"hz": 462675000,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS6",
+"hz": 462687500,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS21",
+"hz": 462700000,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS7",
+"hz": 462712500,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS22",
+"hz": 462725000,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS15R",
+"hz": 467550000,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS8",
+"hz": 467562500,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS16R",
+"hz": 467575000,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS9",
+"hz": 467587500,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS17R",
+"hz": 467600000,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS10",
+"hz": 467612500,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS18R",
+"hz": 467625000,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS11",
+"hz": 467637500,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS19R",
+"hz": 467650000,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS12",
+"hz": 467662500,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS20R",
+"hz": 467675000,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS13",
+"hz": 467687500,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS21R",
+"hz": 467700000,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS14",
+"hz": 467712500,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "GMRS22R",
+"hz": 467725000,
+"mode": "NFM",
+"group": "GMRS",
+"source": "OpenWebRX+"
+},
+{
+"name": "ADS-B",
+"hz": 1090000000,
+"mode": "AM",
+"group": "авиация",
+"source": "наши"
+}
+]

@@ -10,6 +10,9 @@
     --fg:#e8edf3; --muted:#8b98a8; --accent:#58c7ff;
   }
   *{box-sizing:border-box}
+  /* без этого панель бортов перекрывает водопад, потому что display:flex
+     сильнее атрибута hidden */
+  [hidden]{display:none !important}
   html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);
     font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
   .app{display:flex;flex-direction:column;height:100%}
@@ -20,6 +23,8 @@
   .spacer{margin-left:auto}
   .state{color:var(--muted);font-size:12px}
   .state.bad{color:#f87171}
+  .head-btn{background:var(--card);border:1px solid var(--border);color:var(--fg);
+    border-radius:8px;padding:5px 12px;cursor:pointer;font:inherit}
   main{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
   canvas{display:block;width:100%}
   #spectrum{height:110px;flex:none}
@@ -27,7 +32,7 @@
   footer{display:flex;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid var(--border);font-size:12px;color:var(--muted)}
   input[type=range]{width:140px;accent-color:var(--accent)}
   .tune{display:flex;align-items:center;gap:6px}
-  .tune input{width:130px;background:var(--card);border:1px solid var(--border);color:var(--fg);
+  .tune input{width:150px;background:var(--card);border:1px solid var(--border);color:var(--fg);
     border-radius:8px;padding:5px 8px;font:inherit}
   .tune button,footer button,footer select{background:var(--card);border:1px solid var(--border);
     color:var(--fg);border-radius:8px;padding:5px 10px;cursor:pointer;font:inherit}
@@ -37,7 +42,26 @@
   .msg.bad{color:#f87171}
   .band{position:relative;border-top:1px solid var(--border);background:var(--panel)}
   #band{height:52px;cursor:ew-resize}
-  .band-hint{position:absolute;right:10px;top:6px;font-size:11px;color:var(--muted);pointer-events:none}
+
+  /* лента приёмников: у каждого свой живой мини-водопад */
+  .air{position:absolute;inset:0;background:var(--bg);display:flex;flex-direction:column;z-index:5}
+  .air-head{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border);font-size:13px}
+  .air-head button{background:var(--card);border:1px solid var(--border);color:var(--fg);
+    border-radius:8px;padding:4px 10px;cursor:pointer;font:inherit}
+  #map{height:46%;flex:none;cursor:grab;background:#070a0e}
+  .air-table{flex:1;min-height:0;overflow:auto}
+  .air-table table{width:100%;border-collapse:collapse;font-size:12px}
+  .air-table th,.air-table td{text-align:left;padding:5px 10px;border-bottom:1px solid var(--border)}
+  .air-table th{color:var(--muted);font-weight:500;position:sticky;top:0;background:var(--panel)}
+  .air-table td.num{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .strip{display:flex;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border);overflow-x:auto;background:var(--panel)}
+  .sitem{border:1px solid var(--border);border-radius:10px;padding:6px 7px;min-width:132px;
+    cursor:pointer;background:var(--bg);opacity:.82}
+  .sitem.on{opacity:1;border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}
+  .sitem .st{display:flex;align-items:center;gap:5px;font-size:12px;margin-bottom:5px;white-space:nowrap}
+  .sitem.on .st{color:var(--accent)}
+  .sitem .fq{margin-left:auto;color:var(--muted);font-family:ui-monospace,monospace;font-size:11px}
+  .sitem canvas{height:38px;border-radius:6px;background:#05070a}
 </style>
 </head>
 <body>
@@ -45,22 +69,42 @@
   <header>
     <span class="brand">Призма</span>
     <span class="freq" id="freq">—</span>
-    <span class="mode">WFM</span>
+    <span class="mode" id="modeLabel">USB</span>
     <span class="state" id="state">подключение…</span>
+    <button id="airBtn" class="head-btn">борта</button>
     <span class="spacer"></span>
     <span class="state" id="rate"></span>
   </header>
+
+  <div class="strip" id="strip"></div>
+
   <main>
     <canvas id="spectrum"></canvas>
     <canvas id="water"></canvas>
+    <div class="air" id="airPanel" hidden>
+      <div class="air-head">
+        <strong>Борта в эфире</strong>
+        <span class="state" id="airCount"></span>
+        <span class="spacer"></span>
+        <button id="airClose">закрыть</button>
+      </div>
+      <canvas id="map"></canvas>
+      <div class="air-table">
+        <table>
+          <thead><tr><th>позывной</th><th>борт</th><th>высота</th><th>скорость</th><th>курс</th><th>слышно</th></tr></thead>
+          <tbody id="acRows"></tbody>
+        </table>
+      </div>
+    </div>
   </main>
+
   <div class="band">
     <canvas id="band"></canvas>
-    <span class="band-hint" id="bandHint">весь диапазон приёмника — тяни метку</span>
   </div>
+
   <footer>
     <div class="tune">
-      <input id="tuneInput" inputmode="numeric" placeholder="частота, кГц">
+      <input id="tuneInput" inputmode="decimal" placeholder="частота">
       <button id="tuneBtn">настроить</button>
     </div>
     <button id="audioBtn">звук выкл</button>
@@ -68,6 +112,8 @@
       <option>USB</option><option>LSB</option><option>AM</option>
       <option>NFM</option><option>WFM</option><option>CW</option>
     </select>
+    <span>уровень</span>
+    <input id="level" type="range" min="-30" max="30" value="0" step="1">
     <span>усиление</span>
     <input id="gain" type="range" min="0" max="40" value="0" step="0.1">
     <span id="gainVal">авто</span>
@@ -78,33 +124,67 @@
 const BINS = 2048;
 const spectrum = document.getElementById('spectrum');
 const water = document.getElementById('water');
+const band = document.getElementById('band');
 const freqEl = document.getElementById('freq');
+const modeLabel = document.getElementById('modeLabel');
 const stateEl = document.getElementById('state');
 const rateEl = document.getElementById('rate');
 const gainEl = document.getElementById('gain');
 const gainVal = document.getElementById('gainVal');
+const strip = document.getElementById('strip');
 
-let centerHz = 0, rateHz = 0;
-let freqMin = 24e6, freqMax = 1766e6;
-let offsetHz = 0;          // настройка внутри окна, от центра
+// состояние приёмников: у каждого свой спектр и своя настройка
+let receivers = [];
+let bookmarks = [];
+
+fetch('bookmarks.json').then(r=>r.json()).then(list=>{
+  bookmarks = list.filter(b=>b && b.hz);
+  drawSpectrum();
+}).catch(()=>{});
+let selected = 0;
+let offsetHz = 0;
 let mode = 'USB';
 let audioOn = false;
-let spec = new Float32Array(BINS).fill(-110);
-let img = null, sctx = spectrum.getContext('2d'), wctx = water.getContext('2d');
+
+const sctx = spectrum.getContext('2d');
+const wctx = water.getContext('2d');
+const bctx = band.getContext('2d');
+let img = null;
+
+function cur(){ return receivers[selected] || null; }
 
 function fit(){
-  for (const c of [spectrum, water, document.getElementById('band')]) {
+  for (const c of [spectrum, water, band]) {
     const r = c.getBoundingClientRect();
     const dpr = Math.min(devicePixelRatio || 1, 2);
     c.width = Math.max(1, Math.floor(r.width * dpr));
     c.height = Math.max(1, Math.floor(r.height * dpr));
   }
+  receivers.forEach(rx=>{
+    if (!rx.canvas) return;
+    const r = rx.canvas.getBoundingClientRect();
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    rx.canvas.width = Math.max(1, Math.floor(r.width * dpr));
+    rx.canvas.height = Math.max(1, Math.floor(r.height * dpr));
+  });
   img = null;
+  drawStrip();
 }
 addEventListener('resize', fit);
 
+// Уровни отображения подстраиваются под шумовой пол: иначе при смене усиления
+// водопад либо чёрный, либо залит жёлтым. Ниже — 30-й процентиль за шум.
+let levelLo = -95, levelHi = -45, levelShift = 0;
+
+function measureLevels(spec){
+  const arr = Array.from(spec).sort((a,b)=>a-b);
+  const noise = arr[Math.floor(arr.length * 0.3)] || -95;
+  levelLo = noise + 2 + levelShift;
+  levelHi = noise + 38 + levelShift;
+}
+
 function color(db){
-  const t = Math.max(0, Math.min(1, (db + 105) / 55));
+  const t = Math.max(0, Math.min(1, (db - levelLo) / Math.max(1, levelHi - levelLo)));
   return [
     Math.min(255, Math.max(0, (t*2.2-0.9)*255)),
     Math.min(255, Math.max(0, (t*1.9-0.35)*255)),
@@ -112,13 +192,113 @@ function color(db){
   ];
 }
 
+// ---------- лента приёмников ----------
+function buildStrip(list){
+  strip.innerHTML = '';
+  receivers = list.map((s, i)=>{
+    const el = document.createElement('div');
+    el.className = 'sitem' + (i === 0 ? ' on' : '');
+    el.innerHTML = `<div class="st"><span>${s.name}</span><span class="fq">${(s.center_hz/1e6).toFixed(3)}</span></div>`;
+    const cv = document.createElement('canvas');
+    el.appendChild(cv);
+    el.addEventListener('click', ()=> select(i));
+    strip.appendChild(el);
+    return {
+      id: s.id, name: s.name, canvas: cv, item: el,
+      spec: new Float32Array(BINS).fill(-110),
+      center: s.center_hz, rate: s.rate_hz || 2400000,
+      min: s.freq_min || 24e6, max: s.freq_max || 1766e6,
+      alive: s.alive, img: null,
+    };
+  });
+  selected = 0;
+  fit();
+  updateHeader();
+}
+
+function drawStrip(){
+  receivers.forEach(rx=>{
+    const cv = rx.canvas;
+    if (!cv || !cv.width) return;
+    const ctx = cv.getContext('2d');
+    if (!rx.img || rx.img.width !== cv.width || rx.img.height !== cv.height) {
+      rx.img = ctx.createImageData(cv.width, cv.height);
+      // заполняем историю, чтобы мини-водопад не рос из чёрного
+      const d = rx.img.data;
+      for (let i=0;i<d.length;i+=4){ d[i]=6; d[i+1]=10; d[i+2]=16; d[i+3]=255; }
+    }
+    const arr = Array.from(rx.spec).sort((a,b)=>a-b);
+    const noise = arr[Math.floor(arr.length * 0.3)] || -95;
+    const lo = noise + 2 + levelShift, hi = noise + 38 + levelShift;
+    const d = rx.img.data;
+    d.copyWithin(0, cv.width*4);
+    const row = (cv.height-1)*cv.width*4;
+    for (let x=0;x<cv.width;x++){
+      const i = Math.floor(x / cv.width * BINS);
+      const t = Math.max(0, Math.min(1, (rx.spec[i] - lo) / Math.max(1, hi - lo)));
+      const c = [
+        Math.min(255, Math.max(0, (t*2.2-0.9)*255)),
+        Math.min(255, Math.max(0, (t*1.9-0.35)*255)),
+        Math.min(255, Math.max(0, (t<0.55 ? t*1.9 : 1.15-t*1.3)*255)),
+      ];
+      const o = row + x*4;
+      d[o]=c[0]; d[o+1]=c[1]; d[o+2]=c[2]; d[o+3]=255;
+    }
+    ctx.putImageData(rx.img, 0, 0);
+  });
+}
+
+function select(i){
+  if (i === selected || !receivers[i]) return;
+  selected = i;
+  offsetHz = 0;
+  img = null;
+  receivers.forEach((rx,k)=> rx.item.classList.toggle('on', k===i));
+  if (ws.readyState === 1) ws.send(JSON.stringify({select: i}));
+  sendControl();
+  updateHeader();
+}
+
+function updateHeader(){
+  const rx = cur();
+  if (!rx) return;
+  freqEl.textContent = fmt(rx.center + offsetHz);
+  rateEl.textContent = `дискретизация ${(rx.rate/1e6).toFixed(3) } Мвыб/с · полоса ${(rx.rate/1e6).toFixed(2)} МГц`;
+  const input = document.getElementById('tuneInput');
+  input.placeholder = `частота, МГц (${(rx.min/1e6).toFixed(0)}…${(rx.max/1e6).toFixed(0)})`;
+}
+
+// ---------- крупный вид ----------
 function drawSpectrum(){
+  const rx = cur(); if (!rx) return;
   const w = spectrum.width, h = spectrum.height;
   sctx.clearRect(0,0,w,h);
+
+  // метки известных станций, попавших в полосу
+  if (bookmarks.length && rx.rate) {
+    const dpr = w / spectrum.getBoundingClientRect().width;
+    const left = rx.center - rx.rate/2;
+    sctx.font = `${Math.round(10*dpr)}px system-ui, sans-serif`;
+    sctx.textBaseline = 'top';
+    let lastRight = -1e9;
+    for (const b of bookmarks) {
+      if (b.hz < left || b.hz > rx.center + rx.rate/2) continue;
+      const x = (b.hz - left) / rx.rate * w;
+      const tw = sctx.measureText(b.name).width;
+      if (x < lastRight + 6*dpr) continue;
+      sctx.fillStyle = 'rgba(255,255,255,.16)';
+      sctx.fillRect(x, 15*dpr, 1, h - 15*dpr);
+      sctx.fillStyle = 'rgba(180,215,255,.85)';
+      sctx.fillText(b.name, x + 2*dpr, 2*dpr);
+      lastRight = x + tw;
+    }
+  }
+
   sctx.beginPath();
   for (let x=0;x<w;x++){
     const i = Math.floor(x / w * BINS);
-    const y = h - ((spec[i] + 110) / 80) * h;
+    const t = (rx.spec[i] - levelLo) / Math.max(1, levelHi - levelLo);
+    const y = h - Math.max(0, Math.min(1, t)) * h;
     x ? sctx.lineTo(x,y) : sctx.moveTo(x,y);
   }
   sctx.strokeStyle = 'rgba(150,225,255,.9)';
@@ -127,6 +307,7 @@ function drawSpectrum(){
 }
 
 function drawWater(){
+  const rx = cur(); if (!rx) return;
   const w = water.width, h = water.height;
   if (!img || img.width !== w || img.height !== h) img = wctx.createImageData(w,h);
   const d = img.data;
@@ -134,32 +315,28 @@ function drawWater(){
   const row = (h-1)*w*4;
   for (let x=0;x<w;x++){
     const i = Math.floor(x / w * BINS);
-    const c = color(spec[i]);
+    const c = color(rx.spec[i]);
     const o = row + x*4;
     d[o]=c[0]; d[o+1]=c[1]; d[o+2]=c[2]; d[o+3]=255;
   }
   wctx.putImageData(img,0,0);
 
-  // полоса приёма слушателя
   if (offsetHz) {
-    const cx = (0.5 + offsetHz / rateHz) * w;
-    const bw = Math.max(2, (2400 / rateHz) * w);
+    const cx = (0.5 + offsetHz / rx.rate) * w;
+    const bw = Math.max(2, (2400 / rx.rate) * w);
     wctx.fillStyle = 'rgba(255,255,255,.10)';
     wctx.fillRect(cx - bw/2, 0, bw, h);
     wctx.strokeStyle = 'rgba(255,255,255,.85)';
     wctx.lineWidth = 1;
-    wctx.beginPath();
-    wctx.moveTo(cx, 0); wctx.lineTo(cx, h);
-    wctx.stroke();
+    wctx.beginPath(); wctx.moveTo(cx, 0); wctx.lineTo(cx, h); wctx.stroke();
   }
 
-  // ось частот
   const dpr = w / water.getBoundingClientRect().width;
   wctx.font = `${Math.round(10*dpr)}px system-ui, sans-serif`;
   wctx.textBaseline = 'bottom';
   for (let k=0;k<=4;k++){
     const px = (k/4)*w;
-    const hz = centerHz + (k/4 - 0.5) * rateHz;
+    const hz = rx.center + (k/4 - 0.5) * rx.rate;
     wctx.fillStyle = 'rgba(255,255,255,.65)';
     const label = (hz/1e6).toFixed(3);
     const tw = wctx.measureText(label).width;
@@ -172,44 +349,56 @@ function fmt(hz){
   return String(Math.round(hz)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }
 
+// ---------- связь ----------
 const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
 ws.binaryType = 'arraybuffer';
 
-ws.onopen = () => { stateEl.textContent = 'связь есть'; stateEl.classList.remove('bad'); };
+ws.onopen = () => { stateEl.textContent = 'связь есть'; stateEl.classList.remove('bad'); sendControl(); };
 ws.onclose = () => { stateEl.textContent = 'связи нет, переподключение'; stateEl.classList.add('bad');
   setTimeout(()=>location.reload(), 2000); };
 ws.onerror = () => { stateEl.textContent = 'ошибка связи'; stateEl.classList.add('bad'); };
 
 ws.onmessage = (ev) => {
   const buf = new Uint8Array(ev.data);
-  if (buf[0] === 0x02) { pushAudio(ev.data, buf); return; }
-  if (buf[0] === 0x7b) {  // текстовая команда сервера
-    try { const m = JSON.parse(new TextDecoder().decode(buf));
-      if (m.cmd === 'error') showMsg(m.reason, true); } catch(_){}
+  if (buf[0] === 0x02) { pushAudio(ev.data); return; }
+  if (buf[0] === 0x7b) {
+    try {
+      const m = JSON.parse(new TextDecoder().decode(buf));
+      if (m.cmd === 'error') showMsg(m.reason, true);
+      if (m.cmd === 'aircraft') { aircraft = m.list || []; renderAircraft(); }
+    } catch(_){}
     return;
   }
   if (buf[0] !== 0x01) return;
-  centerHz = new DataView(ev.data).getUint32(1, true);
-  const n = new DataView(ev.data).getUint16(5, true);
-  for (let i=0;i<n;i++){
-    const v = buf[8+i];
-    spec[i] = v / 255 * 80 - 100;
+
+  const dv = new DataView(ev.data);
+  const id = buf[1];
+  const center = dv.getUint32(2, true);
+  const n = dv.getUint16(6, true);
+
+  const rx = receivers.find(r=>r.id === id);
+  if (!rx) return;
+  rx.center = center;
+  for (let i=0;i<n;i++) rx.spec[i] = buf[9+i] / 255 * 80 - 100;
+
+  const fq = rx.item.querySelector('.fq');
+  if (fq) fq.textContent = (center/1e6).toFixed(3);
+
+  drawStrip();
+  if (rx === cur()){
+    measureLevels(rx.spec);
+    updateHeader();
+    drawSpectrum();
+    drawWater();
+    drawBand();
   }
-  freqEl.textContent = fmt(centerHz + offsetHz);
+};
+
+fetch('/api/status').then(r=>r.json()).then(list=>{
+  buildStrip(list);
   drawSpectrum();
   drawWater();
   drawBand();
-};
-
-fetch('/api/status').then(r=>r.json()).then(s=>{
-  rateHz = s.rate_hz;
-  if (s.freq_min) freqMin = s.freq_min;
-  if (s.freq_max) freqMax = s.freq_max;
-  rateEl.textContent = `дискретизация ${(s.rate_hz/1e6).toFixed(3)} Мвыб/с · полоса ${(s.rate_hz/1e6).toFixed(2)} МГц`;
-  const input = document.getElementById('tuneInput');
-  input.placeholder = `частота, МГц (${(freqMin/1e6).toFixed(0)}…${(freqMax/1e6).toFixed(0)})`;
-  input.min = freqMin;
-  input.max = freqMax;
 });
 
 function sendControl(extra){
@@ -224,34 +413,44 @@ function showMsg(text, bad){
 }
 
 function tune(hz){
+  const rx = cur(); if (!rx) return;
   const ask = Math.round(hz);
-  // границы знает сервер; здесь только чтобы не гонять заведомо негодное
-  if (ask < freqMin || ask > freqMax) {
-    showMsg(`приёмник принимает ${(freqMin/1e6).toFixed(0)}…${(freqMax/1e6).toFixed(0)} МГц`, true);
+  if (ask < rx.min || ask > rx.max) {
+    showMsg(`приёмник принимает ${(rx.min/1e6).toFixed(0)}…${(rx.max/1e6).toFixed(0)} МГц`, true);
     return;
   }
   showMsg('');
   fetch('/api/tune', {
     method:'POST', headers:{'content-type':'application/json'},
-    body: JSON.stringify({center_hz: ask})
+    body: JSON.stringify({center_hz: ask, receiver: rx.id})
   }).then(r=>r.json()).then(res=>{
     if (res && res.ok === false) showMsg(res.reason, true);
   }).catch(()=>showMsg('сервер не ответил', true));
 }
 
+function tuneFromCanvas(canvas, e){
+  const rx = cur(); if (!rx) return;
+  const r = canvas.getBoundingClientRect();
+  const p = (e.clientX - r.left) / r.width;
+  offsetHz = (p - 0.5) * rx.rate;
+  freqEl.textContent = fmt(rx.center + offsetHz);
+  sendControl();
+}
+spectrum.addEventListener('click', e=> tuneFromCanvas(spectrum, e));
+
 water.addEventListener('click', e=>{
+  const rx = cur(); if (!rx) return;
   const r = water.getBoundingClientRect();
   const p = (e.clientX - r.left) / r.width;
-  offsetHz = (p - 0.5) * rateHz;
-  freqEl.textContent = fmt(centerHz + offsetHz);
+  offsetHz = (p - 0.5) * rx.rate;
+  freqEl.textContent = fmt(rx.center + offsetHz);
   sendControl();
 });
 
-// Ввод понимает единицы: 1090, 1090mhz, 1090 МГц, 100.1, 900khz, 145500000.
-// Без единицы считаем мегагерцы — так принято в программах для SDR.
+// Ввод понимает единицы: 1090, 1090mhz, 1090 МГц, 100.1, 900khz, 145500000hz.
 function parseFreq(text){
   const s = String(text).trim().toLowerCase().replace(',', '.').replace(/\s+/g, '');
-  const m = s.match(/^([0-9]+(?:\.[0-9]+)?)(mhz|мгц|megagerc|khz|кгц|hz|гц)?$/);
+  const m = s.match(/^([0-9]+(?:\.[0-9]+)?)(mhz|мгц|khz|кгц|hz|гц)?$/);
   if (!m) return null;
   const value = parseFloat(m[1]);
   if (!isFinite(value) || value <= 0) return null;
@@ -262,10 +461,9 @@ function parseFreq(text){
 }
 
 function applyTuneInput(){
-  const input = document.getElementById('tuneInput');
-  const hz = parseFreq(input.value);
+  const hz = parseFreq(document.getElementById('tuneInput').value);
   if (hz === null) {
-    showMsg('не понял частоту: пиши числом, можно с единицами — 1090, 145.5 МГц, 900 кГц', true);
+    showMsg('не понял частоту: 1090, 145.5 МГц, 900 кГц, 145500000hz', true);
     return;
   }
   showMsg(`${(hz/1e6).toFixed(3)} МГц`, false);
@@ -279,14 +477,17 @@ document.getElementById('tuneInput').addEventListener('keydown', e=>{
 
 let gainTimer = null;
 function applyGain(){
+  const rx = cur(); if (!rx) return;
   const g = parseFloat(gainEl.value);
   gainVal.textContent = g > 0 ? `${g.toFixed(1)} дБ` : 'авто';
   fetch('/api/tune', {method:'POST', headers:{'content-type':'application/json'},
-    body: JSON.stringify({gain_db: g > 0 ? g : -1})});
+    body: JSON.stringify({gain_db: g > 0 ? g : -1, receiver: rx.id})});
 }
+document.getElementById('level').addEventListener('input', e=>{
+  levelShift = parseFloat(e.target.value);
+  const rx = cur(); if (rx){ measureLevels(rx.spec); drawSpectrum(); drawWater(); }
+});
 gainEl.addEventListener('input', ()=>{
-  // при движении только показываем, а на прибор отправляем с задержкой:
-  // иначе на каждое движение уходит запись в регистры тюнера
   const g = parseFloat(gainEl.value);
   gainVal.textContent = g > 0 ? `${g.toFixed(1)} дБ` : 'авто';
   clearTimeout(gainTimer);
@@ -295,53 +496,50 @@ gainEl.addEventListener('input', ()=>{
 gainEl.addEventListener('change', ()=>{ clearTimeout(gainTimer); applyGain(); });
 
 // ---------- полоса всего диапазона ----------
-// RTL-SDR: 24 МГц … 1766 МГц. Пока диапазон зашит; дальше его будет отдавать драйвер.
-const BAND_MIN = 24e6, BAND_MAX = 1766e6;
-const band = document.getElementById('band');
-const bctx = band.getContext('2d');
+const ticks = [0.5e6, 3e6, 10e6, 30e6, 100e6, 300e6, 900e6, 1766e6];
 let dragBand = false;
 
 function bandX(hz){
-  const w = band.width;
-  return (Math.log(hz) - Math.log(BAND_MIN)) / (Math.log(BAND_MAX) - Math.log(BAND_MIN)) * w;
+  const rx = cur(); if (!rx) return 0;
+  const lo = Math.log(rx.min), hi = Math.log(rx.max);
+  return (Math.log(Math.max(rx.min, Math.min(rx.max, hz))) - lo) / (hi - lo) * band.width;
 }
 function bandHz(x){
-  const w = band.width;
-  const t = Math.max(0, Math.min(1, x / w));
-  return Math.exp(Math.log(BAND_MIN) + t * (Math.log(BAND_MAX) - Math.log(BAND_MIN)));
+  const rx = cur(); if (!rx) return 0;
+  const lo = Math.log(rx.min), hi = Math.log(rx.max);
+  const t = Math.max(0, Math.min(1, x / band.width));
+  return Math.exp(lo + t * (hi - lo));
 }
 
-const ticks = [24e6, 50e6, 100e6, 150e6, 300e6, 433e6, 868e6, 1200e6, 1766e6];
-
 function drawBand(){
+  const rx = cur(); if (!rx) return;
   const w = band.width, h = band.height;
   const dpr = w / band.getBoundingClientRect().width;
   bctx.clearRect(0,0,w,h);
 
-  // шкала по логарифму: на низах станций больше, линейная шкала их сминает
   bctx.font = `${Math.round(10*dpr)}px system-ui, sans-serif`;
   bctx.textBaseline = 'top';
   for (const t of ticks){
+    if (t < rx.min || t > rx.max) continue;
     const x = bandX(t);
     bctx.fillStyle = 'rgba(255,255,255,.14)';
     bctx.fillRect(x, 0, 1, 10*dpr);
-    const label = t >= 1e9 ? (t/1e9).toFixed(1)+' ГГц' : Math.round(t/1e6)+' МГц';
+    const label = t >= 1e9 ? (t/1e9).toFixed(1)+' ГГц'
+                 : t >= 1e6 ? Math.round(t/1e6)+' МГц'
+                 : Math.round(t/1e3)+' кГц';
     bctx.fillStyle = 'rgba(255,255,255,.45)';
     const tw = bctx.measureText(label).width;
     bctx.fillText(label, Math.min(w - tw - 2*dpr, Math.max(2*dpr, x - tw/2)), 13*dpr);
   }
 
-  if (!centerHz) return;
+  if (!rx.center) return;
 
-  // захваченное окно
-  const half = rateHz / 2;
-  const x0 = bandX(Math.max(BAND_MIN, centerHz - half));
-  const x1 = bandX(Math.min(BAND_MAX, centerHz + half));
+  const x0 = bandX(rx.center - rx.rate/2);
+  const x1 = bandX(rx.center + rx.rate/2);
   bctx.fillStyle = 'rgba(88,199,255,.18)';
   bctx.fillRect(x0, 26*dpr, Math.max(3*dpr, x1-x0), h - 28*dpr);
 
-  // метка текущей частоты
-  const cx = bandX(centerHz);
+  const cx = bandX(rx.center);
   bctx.fillStyle = '#58c7ff';
   bctx.fillRect(cx - 1*dpr, 22*dpr, 2*dpr, h - 24*dpr);
   bctx.beginPath();
@@ -369,14 +567,11 @@ band.addEventListener('pointerup', e=>{
 let actx = null, node = null;
 let ring = new Float32Array(0);
 
-function pushAudio(data, buf){
+function pushAudio(data){
   const dv = new DataView(data);
   const n = dv.getUint16(5, true);
   const chunk = new Float32Array(n);
-  for (let i=0;i<n;i++){
-    chunk[i] = (dv.getInt16(8 + i*2, true)) / 32768;
-  }
-  // держим не больше четверти секунды: иначе звук уезжает от картинки
+  for (let i=0;i<n;i++) chunk[i] = dv.getInt16(8 + i*2, true) / 32768;
   const merged = new Float32Array(ring.length + n);
   merged.set(ring, 0);
   merged.set(chunk, ring.length);
@@ -421,13 +616,171 @@ audioBtn.addEventListener('click', ()=>{
 
 modeSel.addEventListener('change', ()=>{
   mode = modeSel.value;
+  modeLabel.textContent = mode;
   sendControl();
 });
 
-ws.addEventListener('open', ()=> sendControl());
+// ---------- борта: карта и таблица ----------
+let aircraft = [];
+let home = null;
+let mapView = null;   // {lat, lon, span} — куда смотрит карта
+
+fetch('/api/where').then(r=>r.json()).then(w=>{
+  if (w && w.lat && w.lon) home = {lat: w.lat, lon: w.lon};
+  drawMap();
+}).catch(()=>{});
+
+fetch('/api/aircraft').then(r=>r.json()).then(list=>{
+  if (Array.isArray(list)) { aircraft = list; renderAircraft(); }
+}).catch(()=>{});
+
+const airPanel = document.getElementById('airPanel');
+const map = document.getElementById('map');
+const mctx = map.getContext('2d');
+
+document.getElementById('airBtn').addEventListener('click', ()=>{
+  airPanel.hidden = !airPanel.hidden;
+  if (!airPanel.hidden) { fitMap(); drawMap(); }
+});
+document.getElementById('airClose').addEventListener('click', ()=>{ airPanel.hidden = true; });
+
+function fitMap(){
+  const r = map.getBoundingClientRect();
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  map.width = Math.max(1, Math.floor(r.width * dpr));
+  map.height = Math.max(1, Math.floor(r.height * dpr));
+}
+addEventListener('resize', ()=>{ if (!airPanel.hidden) { fitMap(); drawMap(); } });
+
+function renderAircraft(){
+  document.getElementById('airCount').textContent = aircraft.length
+    ? `${aircraft.length} в таблице` : 'пока никого';
+  renderTable();
+  drawMap();
+}
+
+function renderTable(){
+  const rows = aircraft.slice().sort((a,b)=> (a.callsign||a.icao).localeCompare(b.callsign||b.icao));
+  document.getElementById('acRows').innerHTML = rows.map(ac=>`
+    <tr>
+      <td>${ac.callsign || '—'}</td>
+      <td class="num">${ac.icao}</td>
+      <td class="num">${ac.alt_ft != null ? ac.alt_ft + ' фт' : '—'}</td>
+      <td class="num">${ac.speed_kt != null ? Math.round(ac.speed_kt) + ' уз' : '—'}</td>
+      <td class="num">${ac.heading != null ? Math.round(ac.heading) + '°' : '—'}</td>
+      <td class="num">${ac.age_s != null ? ac.age_s + ' с' : '—'}</td>
+    </tr>`).join('') || '<tr><td colspan="6" style="color:var(--muted)">нет бортов в эфире</td></tr>';
+}
+
+function drawMap(){
+  if (airPanel.hidden || !map.width) return;
+  const w = map.width, h = map.height;
+  const dpr = w / map.getBoundingClientRect().width;
+  mctx.clearRect(0,0,w,h);
+  mctx.fillStyle = '#070a0e';
+  mctx.fillRect(0,0,w,h);
+
+  const pos = aircraft.filter(a=>a.lat != null && a.lon != null);
+  const anchor = home || (pos.length ? {
+    lat: pos.reduce((s,a)=>s+a.lat,0)/pos.length,
+    lon: pos.reduce((s,a)=>s+a.lon,0)/pos.length,
+  } : null);
+
+  if (!anchor){
+    mctx.fillStyle = 'rgba(255,255,255,.5)';
+    mctx.font = `${Math.round(12*dpr)}px system-ui, sans-serif`;
+    mctx.textAlign = 'center';
+    mctx.fillText('пока нет координат бортов', w/2, h/2);
+    mctx.textAlign = 'left';
+    return;
+  }
+
+  if (!mapView) mapView = {lat: anchor.lat, lon: anchor.lon, span: 3.0};
+  const span = mapView.span;
+  const kmPerDegLat = 111.0;
+
+  const cosLat = Math.max(0.2, Math.cos(mapView.lat * Math.PI / 180));
+  const toXY = (lat, lon)=>{
+    // равнопромежуточная сетка: градус долготы короче градуса широты
+    const x = (lon - mapView.lon) * cosLat / span * w + w/2;
+    const y = h/2 - (lat - mapView.lat) / span * w;
+    return [x, y];
+  };
+
+  // сетка градусов
+  mctx.strokeStyle = 'rgba(255,255,255,.08)';
+  mctx.fillStyle = 'rgba(255,255,255,.35)';
+  mctx.font = `${Math.round(9*dpr)}px system-ui, sans-serif`;
+  mctx.lineWidth = 1;
+  const stepLat = span / 6;
+  for (let k=-3;k<=3;k++){
+    const lat = mapView.lat + k*stepLat;
+    const [, y] = toXY(lat, mapView.lon);
+    mctx.beginPath(); mctx.moveTo(0,y); mctx.lineTo(w,y); mctx.stroke();
+    mctx.fillText(lat.toFixed(2), 4*dpr, Math.max(10*dpr, y - 3*dpr));
+  }
+  for (let k=-3;k<=3;k++){
+    const lon = mapView.lon + k*stepLat/Math.max(0.2, Math.cos(mapView.lat*Math.PI/180));
+    const [x] = toXY(mapView.lat, lon);
+    mctx.beginPath(); mctx.moveTo(x,0); mctx.lineTo(x,h); mctx.stroke();
+    mctx.fillText(lon.toFixed(2), x + 3*dpr, h - 4*dpr);
+  }
+
+  // своя позиция
+  if (home){
+    const [hx, hy] = toXY(home.lat, home.lon);
+    mctx.strokeStyle = 'rgba(88,199,255,.8)';
+    mctx.beginPath();
+    mctx.moveTo(hx-6*dpr, hy); mctx.lineTo(hx+6*dpr, hy);
+    mctx.moveTo(hx, hy-6*dpr); mctx.lineTo(hx, hy+6*dpr);
+    mctx.stroke();
+  }
+
+  // борта
+  for (const ac of pos){
+    const [x, y] = toXY(ac.lat, ac.lon);
+    const hdg = (ac.heading || 0) * Math.PI / 180;
+    const r = 5*dpr;
+    mctx.save();
+    mctx.translate(x, y);
+    mctx.rotate(hdg);
+    mctx.fillStyle = ac.age_s != null && ac.age_s < 20 ? '#7fe3a1' : 'rgba(127,227,161,.45)';
+    mctx.beginPath();
+    mctx.moveTo(0, -r*1.6); mctx.lineTo(r, r); mctx.lineTo(0, r*0.4); mctx.lineTo(-r, r);
+    mctx.closePath(); mctx.fill();
+    mctx.restore();
+
+    mctx.fillStyle = 'rgba(232,237,243,.85)';
+    mctx.font = `${Math.round(10*dpr)}px system-ui, sans-serif`;
+    mctx.fillText(ac.callsign || ac.icao, x + 7*dpr, y - 5*dpr);
+  }
+}
+
+// тянуть карту мышью
+let mapDrag = null;
+map.addEventListener('pointerdown', e=>{
+  if (!mapView) return;
+  mapDrag = {x: e.clientX, y: e.clientY, lat: mapView.lat, lon: mapView.lon};
+  map.setPointerCapture(e.pointerId);
+});
+map.addEventListener('pointermove', e=>{
+  if (!mapDrag) return;
+  const r = map.getBoundingClientRect();
+  const dx = (e.clientX - mapDrag.x) / r.width;
+  const dy = (e.clientY - mapDrag.y) / r.height;
+  mapView.lon = mapDrag.lon - dx * mapView.span;
+  mapView.lat = mapDrag.lat + dy * mapView.span * Math.max(0.2, Math.cos(mapView.lat*Math.PI/180));
+  drawMap();
+});
+map.addEventListener('pointerup', e=>{ mapDrag = null; map.releasePointerCapture(e.pointerId); });
+map.addEventListener('wheel', e=>{
+  if (!mapView) return;
+  e.preventDefault();
+  mapView.span = Math.max(0.15, Math.min(40, mapView.span * (e.deltaY > 0 ? 1.15 : 0.87)));
+  drawMap();
+}, {passive:false});
 
 fit();
-drawSpectrum();
 </script>
 </body>
 </html>
