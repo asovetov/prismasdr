@@ -99,6 +99,13 @@
     <div id="receivers"></div>
   </section>
 
+  <section>
+    <h2>Декодеры</h2>
+    <div class="hint">Включаются, когда приёмник настроен на их частоту. APRS и
+      пейджинг разбираются своим кодом, FT8 — внешней программой.</div>
+    <div id="decoders" style="margin-top:12px"></div>
+  </section>
+
   <button class="primary" id="save">Сохранить</button>
   <button id="reload">Прочитать заново</button>
 </main>
@@ -153,6 +160,32 @@ function rxCard(cfg, live, i){
   return div;
 }
 
+function decoderCard(d, i){
+  const div = document.createElement('div');
+  div.className = 'rx';
+  const external = d.kind === 'ft8';
+  div.innerHTML = `
+    <h3>${d.kind.toUpperCase()} ${d.enabled ? '· включён' : '· выключен'}</h3>
+    <div class="row"><label>Включить</label>
+      <input type="checkbox" data-d="enabled" ${d.enabled ? 'checked' : ''}></div>
+    <div class="row"><label>Частота, кГц</label>
+      <input type="number" data-d="freq" value="${Math.round((d.freq_hz||0)/1000)}"></div>
+    ${d.kind === 'pocsag' ? `
+    <div class="row"><label>Скорость, бод</label>
+      <select data-d="baud">
+        <option value="512">512</option><option value="1200">1200</option><option value="2400">2400</option>
+      </select></div>` : ''}
+    ${external ? `
+    <div class="row"><label>Программа</label>
+      <input type="text" data-d="program" placeholder="/usr/bin/jt9" value="${d.program || ''}"></div>
+    <div class="row"><label>Аргументы</label>
+      <input type="text" data-d="args" value="${d.args || ''}"></div>
+    <div class="hint">{} — подставится имя файла со звуком. Без программы декодер выключен.</div>` : ''}
+  `;
+  if (d.kind === 'pocsag') div.querySelector('[data-d=baud]').value = String(d.baud || 1200);
+  return div;
+}
+
 function fill(){
   document.getElementById('access').value = state.config.access;
   document.getElementById('theme').value = state.config.theme;
@@ -166,10 +199,15 @@ function fill(){
   state.config.receivers.forEach((cfg, i) => {
     box.appendChild(rxCard(cfg, state.receivers[i], i));
   });
+
+  const dbox = document.getElementById('decoders');
+  dbox.innerHTML = '';
+  (state.config.decoders || []).forEach((d, i) => dbox.appendChild(decoderCard(d, i)));
 }
 
 function collect(){
-  const receivers = [...document.querySelectorAll('.rx')].map(card => ({
+  // только карточки приёмников: у декодеров тот же класс, но другие поля
+  const receivers = [...document.querySelectorAll('#receivers .rx')].map(card => ({
     name: card.querySelector('[data-k=name]').value.trim(),
     center_hz: Math.round(parseFloat(card.querySelector('[data-k=center]').value || 0) * 1000),
     rate_hz: parseInt(card.querySelector('[data-k=rate]').value, 10),
@@ -178,6 +216,18 @@ function collect(){
     bias_tee: card.querySelector('[data-k=bias]').checked,
     device_index: 0,
   }));
+  const decoders = [...document.querySelectorAll('#decoders .rx')].map((card, i) => {
+    const src = state.config.decoders[i] || {};
+    return {
+      kind: src.kind,
+      enabled: card.querySelector('[data-d=enabled]').checked,
+      freq_hz: Math.round(parseFloat(card.querySelector('[data-d=freq]').value || 0) * 1000),
+      baud: card.querySelector('[data-d=baud]') ? parseInt(card.querySelector('[data-d=baud]').value, 10) : (src.baud || 1200),
+      program: card.querySelector('[data-d=program]') ? card.querySelector('[data-d=program]').value : '',
+      args: card.querySelector('[data-d=args]') ? card.querySelector('[data-d=args]').value : '',
+    };
+  });
+
   const lat = document.getElementById('lat').value;
   const lon = document.getElementById('lon').value;
   return {
@@ -188,6 +238,7 @@ function collect(){
     lat: lat === '' ? null : parseFloat(lat),
     lon: lon === '' ? null : parseFloat(lon),
     receivers,
+    decoders,
   };
 }
 

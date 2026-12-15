@@ -145,6 +145,9 @@ let selected = 0;
 let offsetHz = 0;
 let mode = 'USB';
 let audioOn = false;
+// вид внутри захваченной полосы: колесо — зум, с Shift — сдвиг
+let zoom = 1;
+let viewCenter = 0;
 
 const sctx = spectrum.getContext('2d');
 const wctx = water.getContext('2d');
@@ -152,6 +155,34 @@ const bctx = band.getContext('2d');
 let img = null;
 
 function cur(){ return receivers[selected] || null; }
+
+function viewSpan(){
+  const rx = cur();
+  return rx ? rx.rate / zoom : 0;
+}
+
+/// Частота в точке холста.
+function xToHz(x, w){
+  const rx = cur();
+  if (!rx) return 0;
+  return rx.center + viewCenter + (x - w / 2) / w * viewSpan();
+}
+
+/// Точка холста для частоты.
+function hzToX(hz, w){
+  const rx = cur();
+  if (!rx) return 0;
+  return (hz - rx.center - viewCenter) / viewSpan() * w + w / 2;
+}
+
+/// Значение бина, который попадает в эту точку.
+function binAt(x, w){
+  const rx = cur();
+  if (!rx) return -110;
+  const hz = xToHz(x, w);
+  const idx = Math.round((hz - rx.center) / rx.rate * BINS + BINS / 2);
+  return idx >= 0 && idx < BINS ? rx.spec[idx] : -110;
+}
 
 function fit(){
   for (const c of [spectrum, water, band]) {
@@ -231,8 +262,8 @@ function drawStrip(){
     const noise = arr[Math.floor(arr.length * 0.3)] || -95;
     const lo = noise + 2 + levelShift, hi = noise + 38 + levelShift;
     const d = rx.img.data;
-    d.copyWithin(0, cv.width*4);
-    const row = (cv.height-1)*cv.width*4;
+    d.copyWithin(cv.width*4, 0);
+    const row = 0;
     for (let x=0;x<cv.width;x++){
       const i = Math.floor(x / cv.width * BINS);
       const t = Math.max(0, Math.min(1, (rx.spec[i] - lo) / Math.max(1, hi - lo)));
@@ -277,13 +308,14 @@ function drawSpectrum(){
   // метки известных станций, попавших в полосу
   if (bookmarks.length && rx.rate) {
     const dpr = w / spectrum.getBoundingClientRect().width;
-    const left = rx.center - rx.rate/2;
+    const left = rx.center + viewCenter - viewSpan()/2;
+    const right = left + viewSpan();
     sctx.font = `${Math.round(10*dpr)}px system-ui, sans-serif`;
     sctx.textBaseline = 'top';
     let lastRight = -1e9;
     for (const b of bookmarks) {
-      if (b.hz < left || b.hz > rx.center + rx.rate/2) continue;
-      const x = (b.hz - left) / rx.rate * w;
+      if (b.hz < left || b.hz > right) continue;
+      const x = hzToX(b.hz, w);
       const tw = sctx.measureText(b.name).width;
       if (x < lastRight + 6*dpr) continue;
       sctx.fillStyle = 'rgba(255,255,255,.16)';
@@ -296,8 +328,7 @@ function drawSpectrum(){
 
   sctx.beginPath();
   for (let x=0;x<w;x++){
-    const i = Math.floor(x / w * BINS);
-    const t = (rx.spec[i] - levelLo) / Math.max(1, levelHi - levelLo);
+    const t = (binAt(x, w) - levelLo) / Math.max(1, levelHi - levelLo);
     const y = h - Math.max(0, Math.min(1, t)) * h;
     x ? sctx.lineTo(x,y) : sctx.moveTo(x,y);
   }
@@ -311,19 +342,19 @@ function drawWater(){
   const w = water.width, h = water.height;
   if (!img || img.width !== w || img.height !== h) img = wctx.createImageData(w,h);
   const d = img.data;
-  d.copyWithin(0, w*4);
-  const row = (h-1)*w*4;
+  // новый кадр сверху, история падает вниз — как в анализаторах
+  d.copyWithin(w*4, 0);
+  const row = 0;
   for (let x=0;x<w;x++){
-    const i = Math.floor(x / w * BINS);
-    const c = color(rx.spec[i]);
+    const c = color(binAt(x, w));
     const o = row + x*4;
     d[o]=c[0]; d[o+1]=c[1]; d[o+2]=c[2]; d[o+3]=255;
   }
   wctx.putImageData(img,0,0);
 
   if (offsetHz) {
-    const cx = (0.5 + offsetHz / rx.rate) * w;
-    const bw = Math.max(2, (2400 / rx.rate) * w);
+    const cx = hzToX(rx.center + offsetHz, w);
+    const bw = Math.max(2, (2400 / viewSpan()) * w);
     wctx.fillStyle = 'rgba(255,255,255,.10)';
     wctx.fillRect(cx - bw/2, 0, bw, h);
     wctx.strokeStyle = 'rgba(255,255,255,.85)';
@@ -336,7 +367,7 @@ function drawWater(){
   wctx.textBaseline = 'bottom';
   for (let k=0;k<=4;k++){
     const px = (k/4)*w;
-    const hz = rx.center + (k/4 - 0.5) * rx.rate;
+    const hz = xToHz(px, w);
     wctx.fillStyle = 'rgba(255,255,255,.65)';
     const label = (hz/1e6).toFixed(3);
     const tw = wctx.measureText(label).width;
@@ -431,21 +462,17 @@ function tune(hz){
 function tuneFromCanvas(canvas, e){
   const rx = cur(); if (!rx) return;
   const r = canvas.getBoundingClientRect();
-  const p = (e.clientX - r.left) / r.width;
-  offsetHz = (p - 0.5) * rx.rate;
+  offsetHz = xToHz(e.clientX - r.left, r.width) - rx.center;
+  if (Math.abs(offsetHz) > rx.rate / 2) {
+    showMsg('эта частота за пределами полосы — двигай окно полосой внизу', true);
+    return;
+  }
   freqEl.textContent = fmt(rx.center + offsetHz);
   sendControl();
 }
 spectrum.addEventListener('click', e=> tuneFromCanvas(spectrum, e));
 
-water.addEventListener('click', e=>{
-  const rx = cur(); if (!rx) return;
-  const r = water.getBoundingClientRect();
-  const p = (e.clientX - r.left) / r.width;
-  offsetHz = (p - 0.5) * rx.rate;
-  freqEl.textContent = fmt(rx.center + offsetHz);
-  sendControl();
-});
+water.addEventListener('click', e=> tuneFromCanvas(water, e));
 
 // Ввод понимает единицы: 1090, 1090mhz, 1090 МГц, 100.1, 900khz, 145500000hz.
 function parseFreq(text){
@@ -494,6 +521,43 @@ gainEl.addEventListener('input', ()=>{
   gainTimer = setTimeout(applyGain, 150);
 });
 gainEl.addEventListener('change', ()=>{ clearTimeout(gainTimer); applyGain(); });
+
+// колесо: зум шкалы, с Shift — сдвиг вида по полосе
+function onWheel(e){
+  const rx = cur(); if (!rx) return;
+  e.preventDefault();
+  const r = e.currentTarget.getBoundingClientRect();
+  const px = e.clientX - r.left;
+  const anchor = xToHz(px, r.width);
+
+  if (e.shiftKey) {
+    viewCenter += viewSpan() * 0.12 * (e.deltaY > 0 ? 1 : -1);
+  } else {
+    const factor = e.deltaY > 0 ? 1 / 1.25 : 1.25;
+    zoom = Math.max(1, Math.min(64, zoom * factor));
+    if (zoom === 1) {
+      viewCenter = 0;
+    } else {
+      // точка под курсором остаётся на месте
+      viewCenter = anchor - rx.center - (px - r.width / 2) / r.width * viewSpan();
+    }
+  }
+  const limit = rx.rate / 2 - viewSpan() / 2;
+  viewCenter = Math.max(-limit, Math.min(limit, viewCenter));
+  redraw();
+}
+
+function redraw(){
+  const rx = cur(); if (!rx) return;
+  img = null;
+  drawSpectrum();
+  drawWater();
+  drawBand();
+}
+
+spectrum.addEventListener('wheel', onWheel, {passive:false});
+water.addEventListener('wheel', onWheel, {passive:false});
+water.addEventListener('dblclick', ()=>{ zoom = 1; viewCenter = 0; redraw(); });
 
 // ---------- полоса всего диапазона ----------
 const ticks = [0.5e6, 3e6, 10e6, 30e6, 100e6, 300e6, 900e6, 1766e6];

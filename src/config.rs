@@ -65,6 +65,61 @@ impl Default for RxConfig {
     }
 }
 
+/// Декодер на приёмнике.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DecoderEntry {
+    /// aprs, pocsag или ft8
+    pub kind: String,
+    pub freq_hz: u32,
+    #[serde(default)]
+    pub enabled: bool,
+    /// для внешних декодеров: путь к программе и аргументы ({} — имя файла)
+    #[serde(default)]
+    pub program: String,
+    #[serde(default)]
+    pub args: String,
+    /// скорость для пейджинга: 512, 1200 или 2400
+    #[serde(default = "default_baud")]
+    pub baud: u32,
+}
+
+fn default_baud() -> u32 {
+    1200
+}
+
+impl DecoderEntry {
+    pub fn aprs() -> Self {
+        Self {
+            kind: "aprs".into(),
+            freq_hz: 144_800_000,
+            enabled: false,
+            program: String::new(),
+            args: String::new(),
+            baud: 1200,
+        }
+    }
+    pub fn pocsag() -> Self {
+        Self {
+            kind: "pocsag".into(),
+            freq_hz: 466_075_000,
+            enabled: false,
+            program: String::new(),
+            args: String::new(),
+            baud: 1200,
+        }
+    }
+    pub fn ft8() -> Self {
+        Self {
+            kind: "ft8".into(),
+            freq_hz: 14_074_000,
+            enabled: false,
+            program: String::new(),
+            args: "-8 {}".into(),
+            baud: 1200,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     #[serde(default)]
@@ -85,6 +140,12 @@ pub struct AppConfig {
     pub listeners_can_tune: bool,
     #[serde(default)]
     pub receivers: Vec<RxConfig>,
+    #[serde(default = "default_decoders")]
+    pub decoders: Vec<DecoderEntry>,
+}
+
+fn default_decoders() -> Vec<DecoderEntry> {
+    vec![DecoderEntry::aprs(), DecoderEntry::pocsag(), DecoderEntry::ft8()]
 }
 
 fn default_theme() -> String {
@@ -104,6 +165,7 @@ impl Default for AppConfig {
             lon: None,
             listeners_can_tune: false,
             receivers: vec![RxConfig::default()],
+            decoders: default_decoders(),
         }
     }
 }

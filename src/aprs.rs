@@ -1,0 +1,415 @@
+//! APRS: разбор AX.25 из звука 1200 бод (AFSK) и разбор кадра.
+//!
+//! Цепочка: звук 48 кГц → сравнение энергий на 1200 и 2200 Гц → NRZI →
+//! поиск флага 0x7E → снятие битстаффинга → проверка CRC-16 → поля кадра.
+
+/// Разобранный кадр APRS.
+#[derive(Debug, Clone)]
+pub struct AprsFrame {
+    pub source: String,
+    pub destination: String,
+    pub path: Vec<String>,
+    pub info: String,
+}
+
+impl AprsFrame {
+    /// Координаты из поля данных, если это позиция.
+    pub fn position(&self) -> Option<(f64, f64)> {
+        parse_position(&self.info)
+    }
+
+    /// Что это за станция: тип пакета словами.
+    pub fn kind(&self) -> &'static str {
+        let b = self.info.as_bytes();
+        match b.first() {
+            Some(b'!') | Some(b'=') => "позиция",
+            Some(b'/') | Some(b'@') => "позиция со временем",
+            Some(b'>') => "статус",
+            Some(b':') => "сообщение",
+            Some(b';') => "объект",
+            Some(b'T') => "трек",
+            _ => "данные",
+        }
+    }
+}
+
+/// Широта и долгота в формате APRS: 8 знаков, минуты с сотыми.
+pub fn parse_position(info: &str) -> Option<(f64, f64)> {
+    let bytes = info.as_bytes();
+    if bytes.len() < 20 {
+        return None;
+    }
+    // у позиции после первого знака идут 8 знаков широты и символ таблицы
+    let lat_start = match bytes[0] {
+        b'!' | b'=' | b'/' | b'@' => 1,
+        _ => return None,
+    };
+    let lat_raw = &info[lat_start..lat_start + 8];
+    let table = bytes.get(lat_start + 8).copied()?;
+    if !(table.is_ascii_alphabetic() || table == b'/') {
+        return None;
+    }
+    let lon_start = lat_start + 9;
+    if info.len() < lon_start + 9 {
+        return None;
+    }
+    let lon_raw = &info[lon_start..lon_start + 9];
+
+    let lat = parse_coord(lat_raw, 2)?;
+    let lon = parse_coord(lon_raw, 3)?;
+    if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
+        return None;
+    }
+    Some((lat, lon))
+}
+
+fn parse_coord(raw: &str, deg_digits: usize) -> Option<f64> {
+    if raw.len() < deg_digits + 6 {
+        return None;
+    }
+    let deg: f64 = raw[..deg_digits].parse().ok()?;
+    let minutes: f64 = raw[deg_digits..deg_digits + 5].parse().ok()?;
+    let hemi = raw.as_bytes()[deg_digits + 5] as char;
+    let value = deg + minutes / 60.0;
+    match hemi {
+        'S' | 'W' => Some(-value),
+        'N' | 'E' => Some(value),
+        _ => None,
+    }
+}
+
+/// CRC-16 в варианте X.25 (отражённый, старший бит вперёд не нужен).
+pub fn crc16(data: &[u8]) -> u16 {
+    let mut crc: u16 = 0xFFFF;
+    for &b in data {
+        crc ^= b as u16;
+        for _ in 0..8 {
+            if crc & 1 != 0 {
+                crc = (crc >> 1) ^ 0x8408;
+            } else {
+                crc >>= 1;
+            }
+        }
+    }
+    crc ^ 0xFFFF
+}
+
+/// Разбор кадра: адреса, повторы, поле данных.
+pub fn decode_frame(frame: &[u8]) -> Option<AprsFrame> {
+    if frame.len() < 16 {
+        return None;
+    }
+    // последние два байта — контрольная сумма
+    let (body, fcs) = frame.split_at(frame.len() - 2);
+    let want = u16::from_le_bytes([fcs[0], fcs[1]]);
+    if crc16(body) != want {
+        return None;
+    }
+
+    let mut calls = Vec::new();
+    let mut i = 0;
+    while i + 7 <= body.len() {
+        let mut call = String::new();
+        for k in 0..6 {
+            let c = body[i + k] >> 1;
+            if c == b' ' as u8 || c == 0 {
+                break;
+            }
+            call.push(c as char);
+        }
+        let ssid = (body[i + 6] >> 1) & 0x0F;
+        if ssid > 0 {
+            call.push('-');
+            call.push_str(&ssid.to_string());
+        }
+        let last = body[i + 6] & 1 == 1;
+        calls.push(call);
+        i += 7;
+        if last {
+            break;
+        }
+    }
+    if calls.len() < 2 {
+        return None;
+    }
+    // у кадра UI после адресов идут управляющий байт и идентификатор протокола
+    let mut info_at = i;
+    if body.get(i) == Some(&0x03) {
+        info_at += 1;
+        if body.get(i + 1) == Some(&0xF0) {
+            info_at += 1;
+        }
+    }
+    let info = String::from_utf8_lossy(&body[info_at.min(body.len())..]).trim().to_string();
+    Some(AprsFrame {
+        destination: calls[0].clone(),
+        source: calls[1].clone(),
+        path: calls[2..].to_vec(),
+        info,
+    })
+}
+
+/// Демодулятор AFSK 1200 бод из звука 48 кГц.
+///
+/// Тоны различаем квадратурной корреляцией за бит: у каждого тона своя опора,
+/// иначе фаза уплывает и биты получаются случайными.
+pub struct AprsDemod {
+    bits: Vec<u8>,
+    /// индекс бита, где начинается собранный кадр
+    frame_start: Option<usize>,
+    acc_i1200: f32,
+    acc_q1200: f32,
+    acc_i2200: f32,
+    acc_q2200: f32,
+    phase1200: f32,
+    phase2200: f32,
+    count: usize,
+    samples_per_bit: usize,
+    prev_tone: Option<bool>,
+    rate: f32,
+}
+
+impl AprsDemod {
+    pub fn new(rate: f32) -> Self {
+        Self {
+            bits: Vec::new(),
+            frame_start: None,
+            acc_i1200: 0.0,
+            acc_q1200: 0.0,
+            acc_i2200: 0.0,
+            acc_q2200: 0.0,
+            phase1200: 0.0,
+            phase2200: 0.0,
+            count: 0,
+            samples_per_bit: (rate / 1200.0).round().max(1.0) as usize,
+            prev_tone: None,
+            rate,
+        }
+    }
+
+    pub fn process(&mut self, audio: &[f32], out: &mut Vec<AprsFrame>) {
+        for &s in audio {
+            self.acc_i1200 += s * self.phase1200.cos();
+            self.acc_q1200 += s * self.phase1200.sin();
+            self.acc_i2200 += s * self.phase2200.cos();
+            self.acc_q2200 += s * self.phase2200.sin();
+
+            self.phase1200 += std::f32::consts::TAU * 1200.0 / self.rate;
+            self.phase2200 += std::f32::consts::TAU * 2200.0 / self.rate;
+            if self.phase1200 > std::f32::consts::TAU {
+                self.phase1200 -= std::f32::consts::TAU;
+            }
+            if self.phase2200 > std::f32::consts::TAU {
+                self.phase2200 -= std::f32::consts::TAU;
+            }
+
+            self.count += 1;
+            if self.count >= self.samples_per_bit {
+                let e1200 = self.acc_i1200 * self.acc_i1200 + self.acc_q1200 * self.acc_q1200;
+                let e2200 = self.acc_i2200 * self.acc_i2200 + self.acc_q2200 * self.acc_q2200;
+                self.acc_i1200 = 0.0;
+                self.acc_q1200 = 0.0;
+                self.acc_i2200 = 0.0;
+                self.acc_q2200 = 0.0;
+                self.phase1200 = 0.0;
+                self.phase2200 = 0.0;
+                self.count = 0;
+                self.push_tone(e2200 > e1200, out);
+            }
+        }
+    }
+
+    /// NRZI: смена тона — ноль, повтор — единица.
+    fn push_tone(&mut self, tone_high: bool, out: &mut Vec<AprsFrame>) {
+        if let Some(prev) = self.prev_tone {
+            let bit = if tone_high == prev { 1 } else { 0 };
+            self.bits.push(bit);
+            self.on_bit(out);
+        }
+        self.prev_tone = Some(tone_high);
+    }
+
+    fn on_bit(&mut self, out: &mut Vec<AprsFrame>) {
+        let len = self.bits.len();
+        if len < 8 {
+            return;
+        }
+        let window: u8 = self.bits[len - 8..]
+            .iter()
+            .fold(0u8, |a, &b| (a << 1) | b);
+        if window != 0x7E {
+            return;
+        }
+
+        // нашли флаг: содержимое между прошлым флагом и этим — кадр
+        if let Some(start) = self.frame_start {
+            let from = start + 8;
+            let to = len - 8;
+            if to > from + 8 {
+                if let Some(bytes) = unstuff(&self.bits[from..to]) {
+                    if let Some(frame) = decode_frame(&bytes) {
+                        out.push(frame);
+                    }
+                }
+            }
+        }
+        self.frame_start = Some(len - 8);
+
+        // держим буфер коротким: старое не нужно
+        if len > 8192 {
+            if let Some(start) = self.frame_start {
+                self.bits.drain(..start);
+                self.frame_start = Some(0);
+            }
+        }
+    }
+}
+
+/// Снимает вставленные нули после пяти единиц подряд.
+fn unstuff(bits: &[u8]) -> Option<Vec<u8>> {
+    let mut clean = Vec::with_capacity(bits.len());
+    let mut ones = 0;
+    for &b in bits {
+        if ones == 5 {
+            if b != 0 {
+                return None;
+            }
+            ones = 0;
+            continue;
+        }
+        clean.push(b);
+        if b == 1 {
+            ones += 1;
+        } else {
+            ones = 0;
+        }
+    }
+    if clean.len() % 8 != 0 || clean.is_empty() {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(clean.len() / 8);
+    for chunk in clean.chunks(8) {
+        let mut v = 0u8;
+        for &b in chunk {
+            v = (v << 1) | b;
+        }
+        bytes.push(v);
+    }
+    Some(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Собирает кадр AX.25 в байты: адреса, данные, контрольная сумма.
+    fn build_frame(src: &str, dst: &str, info: &str) -> Vec<u8> {
+        fn addr(call: &str, ssid: u8, last: bool) -> Vec<u8> {
+            let mut out = vec![];
+            let mut name = call.to_string();
+            name.push_str(&" ".repeat(6usize.saturating_sub(name.len())));
+            for c in name.bytes().take(6) {
+                out.push(c << 1);
+            }
+            out.push(0x60 | (ssid << 1) | if last { 1 } else { 0 });
+            out
+        }
+        let mut body = Vec::new();
+        body.extend(addr(dst, 0, false));
+        body.extend(addr(src, 9, true));
+        body.push(0x03);
+        body.push(0xF0);
+        body.extend(info.bytes());
+        let fcs = crc16(&body);
+        body.extend_from_slice(&fcs.to_le_bytes());
+        body
+    }
+
+    /// Кодирует байты в биты: флаг, битстаффинг, флаг, затем AFSK.
+    fn modulate(bytes: &[u8], rate: f32) -> Vec<f32> {
+        let mut bits = Vec::new();
+        let flag = [0, 1, 1, 1, 1, 1, 1, 0];
+        // как в эфире: перед кадром идут повторные флаги, иначе приёмник
+        // не успевает поймать начало
+        for _ in 0..8 {
+            bits.extend_from_slice(&flag);
+        }
+        let mut ones = 0;
+        for &b in bytes {
+            for k in (0..8).rev() {
+                let bit = (b >> k) & 1;
+                bits.push(bit);
+                if bit == 1 {
+                    ones += 1;
+                    if ones == 5 {
+                        bits.push(0);
+                        ones = 0;
+                    }
+                } else {
+                    ones = 0;
+                }
+            }
+        }
+        bits.extend_from_slice(&flag);
+
+        // NRZI: единица — без смены, ноль — смена тона
+        let mut audio = Vec::new();
+        let mut tone: f32 = 1200.0;
+        let spb = rate / 1200.0;
+        for bit in bits {
+            if bit == 0 {
+                tone = if tone == 1200.0 { 2200.0 } else { 1200.0 };
+            }
+            let n = spb as usize;
+            for k in 0..n {
+                let t = k as f32 / rate;
+                audio.push((std::f32::consts::TAU * tone * t).sin() * 0.8);
+            }
+        }
+        audio
+    }
+
+    #[test]
+    fn decodes_position_packet_from_audio() {
+        let info = "!5956.32N/03018.65E>Привет из Петербурга";
+        let bytes = build_frame("R1ABC", "APRS", info);
+        let audio = modulate(&bytes, 48_000.0);
+
+        let mut demod = AprsDemod::new(48_000.0);
+        let mut frames = Vec::new();
+        demod.process(&audio, &mut frames);
+
+        assert!(!frames.is_empty(), "кадр не разобран");
+        let f = &frames[0];
+        assert_eq!(f.source, "R1ABC-9");
+        assert_eq!(f.info, info);
+        let (lat, lon) = f.position().expect("координаты не найдены");
+        assert!((lat - 59.9386).abs() < 0.01, "широта {lat}");
+        assert!((lon - 30.3108).abs() < 0.01, "долгота {lon}");
+    }
+
+    #[test]
+    fn rejects_broken_frame() {
+        let mut bytes = build_frame("R1ABC", "APRS", "!5956.32N/03018.65E>");
+        bytes[10] ^= 0x01;
+        assert!(decode_frame(&bytes).is_none(), "битый кадр принят");
+    }
+
+    #[test]
+    fn parses_coordinates_only_once() {
+        let f = AprsFrame {
+            source: "X".into(),
+            destination: "APRS".into(),
+            path: vec![],
+            info: "!5956.32N/03018.65E>текст".into(),
+        };
+        assert!(f.position().is_some());
+        let f2 = AprsFrame {
+            source: "X".into(),
+            destination: "APRS".into(),
+            path: vec![],
+            info: ">просто статус".into(),
+        };
+        assert!(f2.position().is_none());
+    }
+}
