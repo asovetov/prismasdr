@@ -751,9 +751,13 @@ fn run_hardware(
     // а её нельзя менять на ходу — только остановить, настроить и начать снова.
     let start_stream = |device: Arc<rtl::Device>| -> std::sync::mpsc::Receiver<Vec<u8>> {
         let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+        // Буфер примерно на 50 мс звука: при 250 кГц прежние 256 КБ — это
+        // целая секунда на буфер, из-за чего поток захлёбывался и отваливался.
+        let cur_rate = status.rate_hz.load(Ordering::Relaxed).max(250_000);
+        let read_bytes = ((cur_rate as u64 / 20).max(16_384).min(262_144)) as u32;
         std::thread::spawn(move || {
             let ctx = Box::into_raw(Box::new(Ctx { tx }));
-            let result = device.stream(ctx as *mut std::ffi::c_void, on_data);
+            let result = device.stream(ctx as *mut std::ffi::c_void, on_data, read_bytes, 15);
             unsafe { drop(Box::from_raw(ctx)) };
             if let Err(e) = result {
                 warn!("поток: {e}");
@@ -793,10 +797,28 @@ fn run_hardware(
                 last_apply = std::time::Instant::now();
             }
             if let Some(hz) = pending_rate.take() {
-                let hz = hz.clamp(225_000, 3_200_000);
+                // только кратные 250 кГц: остальные драйвер отвергает
+                // Проверено на живом свистке: ниже 900 кГц драйвер принимает
+                // только 300, 250 и 225 кГц, промежуточные отвергает.
+                const OK_RATES: [u32; 9] = [
+                    2_400_000, 2_048_000, 1_920_000, 1_536_000, 1_200_000, 1_024_000, 900_001,
+                    300_000, 250_000,
+                ];
+                let hz = OK_RATES
+                    .iter()
+                    .copied()
+                    .min_by_key(|r| (*r as i64 - hz as i64).abs())
+                    .unwrap_or(2_400_000);
                 info!("приёмник #{id}: меняю дискретизацию на {hz} Гц");
                 dev.stop();
-                std::thread::sleep(std::time::Duration::from_millis(200));
+                // Ждём, пока старый поток реально завершится: без этого
+                // второй запуск роняет процесс на мьютексе libusb.
+                if !dev.wait_stopped(std::time::Duration::from_secs(3)) {
+                    warn!("старый поток не встал за 3 с — дискретизацию не меняю");
+                    last_apply = std::time::Instant::now();
+                    continue;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
                 let center_now = status.center_hz.load(Ordering::Relaxed);
                 match dev.configure(center_now, hz, cfg.ppm) {
                     Ok((c, r)) => {

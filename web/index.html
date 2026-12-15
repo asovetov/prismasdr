@@ -609,8 +609,12 @@ gainEl.addEventListener('change', ()=>{ clearTimeout(gainTimer); applyGain(); })
 // колесо: зум шкалы, с Shift — сдвиг вида по полосе
 // Ступени, которые держит свисток. Зум уменьшает полосу захвата, а не
 // растягивает картинку: бины ложатся на более узкую полосу, детали прибавляется.
-const RATE_STEPS = [2400000, 1920000, 1536000, 1024000, 768000, 600000, 384000, 250000];
+// Проверено на свистке: между 900 и 300 кГц драйвер ничего не берёт,
+// поэтому в лестнице дырка — это не ошибка
+const RATE_STEPS = [2400000, 2048000, 1920000, 1536000, 1200000, 1024000, 900001, 300000, 250000];
 const FULL_RATE = 2400000;
+let rateIdx = 0;
+let lastRateAt = 0;
 
 function onWheel(e){
   const rx = cur(); if (!rx) return;
@@ -625,22 +629,27 @@ function onWheel(e){
     return;
   }
 
-  const factor = e.deltaY > 0 ? 1 / 1.25 : 1.25;
-  zoom = Math.max(1, Math.min(12, zoom * factor));
-  const want = FULL_RATE / zoom;
-  // ближайшая ступень по логарифму частоты: так переходы равномерные
-  let pick = RATE_STEPS[0];
-  let best = Infinity;
-  for (const r of RATE_STEPS) {
-    const d = Math.abs(Math.log(r / want));
-    if (d < best) { best = d; pick = r; }
+  // Один щелчок — одна ступень. Инерция тачпада шлёт десяток событий
+  // подряд, поэтому после смены полосы 400 мс ничего не принимаем.
+  const now = Date.now();
+  if (now - lastRateAt < 400) return;
+
+  const step = e.deltaY > 0 ? 1 : -1; // вниз — шире полоса
+  const idx = Math.max(0, Math.min(RATE_STEPS.length - 1, rateIdx + step));
+  if (idx === rateIdx) {
+    showMsg(idx === 0 ? 'шире некуда' : 'уже некуда', true);
+    return;
   }
-  zoom = FULL_RATE / pick;
+  rateIdx = idx;
+  lastRateAt = now;
+
+  const pick = RATE_STEPS[idx];
+  zoom = 1;
   viewCenter = 0;
   anchor = rx.center;
   if (ws.readyState === 1) ws.send(JSON.stringify({cmd: 'rate', hz: pick}));
   showMsg(`полоса захвата ${(pick/1e6).toFixed(3)} МГц, ${Math.round(pick/2048)} Гц на бин`, false);
-  setTimeout(refreshStatus, 600);
+  setTimeout(refreshStatus, 800);
 }
 
 function refreshStatus(){
@@ -670,6 +679,8 @@ spectrum.addEventListener('wheel', onWheel, {passive:false});
 water.addEventListener('wheel', onWheel, {passive:false});
 water.addEventListener('dblclick', ()=>{
   zoom = 1;
+  rateIdx = 0;
+  lastRateAt = Date.now();
   viewCenter = 0;
   anchor = cur() ? cur().center : 0;
   if (ws.readyState === 1) ws.send(JSON.stringify({cmd: 'rate', hz: FULL_RATE}));

@@ -106,6 +106,9 @@ pub fn devices() -> Vec<DeviceInfo> {
 /// чтение идёт из одного потока, общие настройки — под замком снаружи.
 pub struct Device {
     raw: *mut RtlsdrDev,
+    /// Поток приёма может быть только один: два одновременных вызова
+    /// чтения на одном устройстве роняют libusb с ошибкой мьютекса.
+    streaming: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 unsafe impl Send for Device {}
@@ -120,7 +123,10 @@ impl Device {
         if rc != 0 || raw.is_null() {
             return Err(format!("rtlsdr_open({index}) → {rc}"));
         }
-        Ok(Self { raw })
+        Ok(Self {
+            raw,
+            streaming: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        })
     }
 
     /// Частота дискретизации и центр. Возвращает то, что реально встало.
@@ -231,12 +237,37 @@ impl Device {
     /// Синхронное чтение здесь не годится — оно выедает буфер прибора, и
     /// дешёвые клоны на этом срываются с шины.
     /// Функция не возвращается, пока поток не отменят.
-    pub fn stream(&self, ctx: *mut c_void, cb: ReadCallback) -> Result<(), String> {
-        let rc = unsafe { rtlsdr_read_async(self.raw, Some(cb), ctx, 15, 16 * 32 * 512) };
+    /// read_bytes — размер одного буфера, buffers — сколько их в очереди.
+    pub fn stream(
+        &self,
+        ctx: *mut c_void,
+        cb: ReadCallback,
+        read_bytes: u32,
+        buffers: u32,
+    ) -> Result<(), String> {
+        use std::sync::atomic::Ordering;
+        if self.streaming.swap(true, Ordering::SeqCst) {
+            return Err("поток приёма уже идёт — второй запуск запрещён".into());
+        }
+        let rc = unsafe { rtlsdr_read_async(self.raw, Some(cb), ctx, buffers, read_bytes) };
+        self.streaming.store(false, Ordering::SeqCst);
         if rc != 0 {
             return Err(format!("rtlsdr_read_async → {rc}"));
         }
         Ok(())
+    }
+
+    /// Ждёт, пока поток приёма действительно завершится. Без этого
+    /// перезапуск потока роняет процесс на мьютексе libusb.
+    pub fn wait_stopped(&self, timeout: std::time::Duration) -> bool {
+        let until = std::time::Instant::now() + timeout;
+        while self.streaming.load(std::sync::atomic::Ordering::SeqCst) {
+            if std::time::Instant::now() > until {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        true
     }
 
     pub fn stop(&self) {
