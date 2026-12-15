@@ -581,28 +581,54 @@ gainEl.addEventListener('input', ()=>{
 gainEl.addEventListener('change', ()=>{ clearTimeout(gainTimer); applyGain(); });
 
 // колесо: зум шкалы, с Shift — сдвиг вида по полосе
+// Ступени, которые держит свисток. Зум уменьшает полосу захвата, а не
+// растягивает картинку: бины ложатся на более узкую полосу, детали прибавляется.
+const RATE_STEPS = [2400000, 1920000, 1536000, 1024000, 768000, 600000, 384000, 250000];
+const FULL_RATE = 2400000;
+
 function onWheel(e){
   const rx = cur(); if (!rx) return;
   e.preventDefault();
-  const r = e.currentTarget.getBoundingClientRect();
-  const px = e.clientX - r.left;
-  const anchor = xToHz(px, r.width);
 
   if (e.shiftKey) {
+    // сдвиг вида внутри захваченной полосы
     viewCenter += viewSpan() * 0.12 * (e.deltaY > 0 ? 1 : -1);
-  } else {
-    const factor = e.deltaY > 0 ? 1 / 1.25 : 1.25;
-    zoom = Math.max(1, Math.min(64, zoom * factor));
-    if (zoom === 1) {
-      viewCenter = 0;
-    } else {
-      // точка под курсором остаётся на месте
-      viewCenter = anchor - rx.center - (px - r.width / 2) / r.width * viewSpan();
-    }
+    const limit = Math.max(0, rx.rate / 2 - viewSpan() / 2);
+    viewCenter = Math.max(-limit, Math.min(limit, viewCenter));
+    redraw();
+    return;
   }
-  const limit = rx.rate / 2 - viewSpan() / 2;
-  viewCenter = Math.max(-limit, Math.min(limit, viewCenter));
-  redraw();
+
+  const factor = e.deltaY > 0 ? 1 / 1.25 : 1.25;
+  zoom = Math.max(1, Math.min(12, zoom * factor));
+  const want = FULL_RATE / zoom;
+  // ближайшая ступень по логарифму частоты: так переходы равномерные
+  let pick = RATE_STEPS[0];
+  let best = Infinity;
+  for (const r of RATE_STEPS) {
+    const d = Math.abs(Math.log(r / want));
+    if (d < best) { best = d; pick = r; }
+  }
+  zoom = FULL_RATE / pick;
+  viewCenter = 0;
+  if (ws.readyState === 1) ws.send(JSON.stringify({cmd: 'rate', hz: pick}));
+  showMsg(`полоса захвата ${(pick/1e6).toFixed(3)} МГц, ${Math.round(pick/2048)} Гц на бин`, false);
+  setTimeout(refreshStatus, 600);
+}
+
+function refreshStatus(){
+  fetch('/api/status').then(r=>r.json()).then(list=>{
+    list.forEach(s=>{
+      const rx = receivers.find(x=>x.id === s.id);
+      if (!rx) return;
+      rx.center = s.center_hz;
+      rx.rate = s.rate_hz;
+      rx.min = s.freq_min || rx.min;
+      rx.max = s.freq_max || rx.max;
+    });
+    updateHeader();
+    redraw();
+  }).catch(()=>{});
 }
 
 function redraw(){
@@ -615,7 +641,13 @@ function redraw(){
 
 spectrum.addEventListener('wheel', onWheel, {passive:false});
 water.addEventListener('wheel', onWheel, {passive:false});
-water.addEventListener('dblclick', ()=>{ zoom = 1; viewCenter = 0; redraw(); });
+water.addEventListener('dblclick', ()=>{
+  zoom = 1;
+  viewCenter = 0;
+  if (ws.readyState === 1) ws.send(JSON.stringify({cmd: 'rate', hz: FULL_RATE}));
+  showMsg(`полоса захвата ${(FULL_RATE/1e6).toFixed(2)} МГц`, false);
+  setTimeout(refreshStatus, 600);
+});
 
 // ---------- полоса всего диапазона ----------
 const ticks = [0.5e6, 3e6, 10e6, 30e6, 100e6, 300e6, 900e6, 1766e6];

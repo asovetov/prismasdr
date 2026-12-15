@@ -119,6 +119,8 @@ struct App {
 enum Cmd {
     Center(u32),
     Gain(f64),
+    /// смена частоты дискретизации: для зума, чтобы бины ложились плотнее
+    Rate(u32),
 }
 
 #[derive(Serialize)]
@@ -392,6 +394,7 @@ async fn api_tune(State(app): State<App>, Json(req): Json<TuneIn>) -> impl IntoR
         if let Err(reason) = rx.status.check_freq(hz) {
             return Json(serde_json::json!({ "ok": false, "reason": reason }));
         }
+        info!("настройка по HTTP: {:.3} МГц", hz as f64 / 1e6);
         let _ = rx.cmd.send(Cmd::Center(hz));
     }
     if let Some(g) = req.gain_db {
@@ -598,6 +601,11 @@ async fn ws_loop(mut socket: WebSocket, app: App) {
                                 _ => {}
                             }
                         }
+                        Some("rate") => {
+                            if let Some(hz) = v.get("hz").and_then(|x| x.as_u64()) {
+                                let _ = app.receivers[selected].cmd.send(Cmd::Rate(hz as u32));
+                            }
+                        }
                         Some("filter") => {
                             if let Some(l) = v.get("low_hz").and_then(|x| x.as_f64()) {
                                 band_low = l as f32;
@@ -621,7 +629,10 @@ async fn ws_loop(mut socket: WebSocket, app: App) {
                                 let hz = hz as u32;
                                 let rx = &app.receivers[selected];
                                 match rx.status.check_freq(hz) {
-                                    Ok(()) => { let _ = rx.cmd.send(Cmd::Center(hz)); }
+                                    Ok(()) => {
+                                        info!("настройка из интерфейса: {:.3} МГц", hz as f64 / 1e6);
+                                        let _ = rx.cmd.send(Cmd::Center(hz));
+                                    }
                                     Err(reason) => {
                                         let msg = serde_json::json!({"cmd": "error", "reason": reason});
                                         let _ = socket.send(Message::Text(msg.to_string().into())).await;
@@ -736,19 +747,21 @@ fn run_hardware(
     *status.device.lock().unwrap() = format!("{} {}", info.name, info.serial).trim().to_string();
     info!("приёмник #{id}: центр {got_center} Гц, дискретизация {got_rate} Гц");
 
-    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
-    {
-        let dev = dev.clone();
+    // Поток можно перезапустить: при зуме меняется частота дискретизации,
+    // а её нельзя менять на ходу — только остановить, настроить и начать снова.
+    let start_stream = |device: Arc<rtl::Device>| -> std::sync::mpsc::Receiver<Vec<u8>> {
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
         std::thread::spawn(move || {
             let ctx = Box::into_raw(Box::new(Ctx { tx }));
-            let result = dev.stream(ctx as *mut std::ffi::c_void, on_data);
-            // освобождаем контекст только после остановки потока
+            let result = device.stream(ctx as *mut std::ffi::c_void, on_data);
             unsafe { drop(Box::from_raw(ctx)) };
             if let Err(e) = result {
                 warn!("поток: {e}");
             }
         });
-    }
+        rx
+    };
+    let mut rx = start_stream(dev.clone());
 
     let mut spectrum = dsp::Spectrum::new(FFT_BINS);
     let mut demod = adsb::Demodulator::new();
@@ -761,6 +774,7 @@ fn run_hardware(
     let mut last_apply = std::time::Instant::now() - std::time::Duration::from_secs(1);
     let mut pending_center: Option<u32> = None;
     let mut pending_gain: Option<f64> = None;
+    let mut pending_rate: Option<u32> = None;
 
     let outcome = loop {
         // Команды копим и применяем не чаще четырёх раз в секунду: ползунок
@@ -770,11 +784,30 @@ fn run_hardware(
             match cmd {
                 Cmd::Center(hz) => pending_center = Some(hz),
                 Cmd::Gain(db) => pending_gain = Some(db),
+                Cmd::Rate(hz) => pending_rate = Some(hz),
             }
         }
         if last_apply.elapsed() >= std::time::Duration::from_millis(250) {
             if let Some(db) = pending_gain.take() {
                 dev.set_gain(db);
+                last_apply = std::time::Instant::now();
+            }
+            if let Some(hz) = pending_rate.take() {
+                let hz = hz.clamp(225_000, 3_200_000);
+                info!("приёмник #{id}: меняю дискретизацию на {hz} Гц");
+                dev.stop();
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                let center_now = status.center_hz.load(Ordering::Relaxed);
+                match dev.configure(center_now, hz, cfg.ppm) {
+                    Ok((c, r)) => {
+                        status.rate_hz.store(r, Ordering::Relaxed);
+                        status.center_hz.store(c, Ordering::Relaxed);
+                        rx = start_stream(dev.clone());
+                        spectrum = dsp::Spectrum::new(FFT_BINS);
+                        info!("приёмник #{id}: дискретизация {r} Гц");
+                    }
+                    Err(e) => warn!("не сменил дискретизацию: {e}"),
+                }
                 last_apply = std::time::Instant::now();
             }
             if let Some(hz) = pending_center.take() {
