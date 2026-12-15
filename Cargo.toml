@@ -1,0 +1,22 @@
+[package]
+name = "prismasdr"
+version = "0.1.0"
+edition = "2021"
+description = "Призма SDR — веб-приёмник: антенна дома, слушаешь из браузера"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "signal", "time"] }
+axum = { version = "0.7", features = ["ws"] }
+tower-http = { version = "0.5", features = ["fs"] }
+rustfft = "6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+libc = "0.2"
+
+[profile.release]
+lto = true
+codegen-units = 1

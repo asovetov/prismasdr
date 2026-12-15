@@ -1,0 +1,1 @@
+cargo:rustc-env=MIME_TYPES_GENERATED_PATH=/home/asovetov/proj/prismasdr/target/release/build/mime_guess/63c7fdfdefcfbac3/out/mime_types_generated.rs
