@@ -34,6 +34,7 @@
 | [docs/UI-UX.md](docs/UI-UX.md) | экраны, взаимодействие, мобильный режим |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | этапы и что считается готовым |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | принятые решения |
+| [docs/STATE.md](docs/STATE.md) | где остановились и что дальше |
 
 ## Железо
 
