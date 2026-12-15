@@ -44,8 +44,13 @@
   #band{height:52px;cursor:ew-resize}
 
   /* лента приёмников: у каждого свой живой мини-водопад */
-  .dec-panel{position:absolute;left:0;right:0;top:0;z-index:6;background:var(--panel);
-    border-bottom:1px solid var(--border);display:flex;flex-direction:column;max-height:62%}
+  .float{position:fixed;z-index:20;background:var(--panel);border:1px solid var(--border);
+    border-radius:12px;box-shadow:0 18px 44px rgba(0,0,0,.55);display:flex;
+    flex-direction:column;overflow:hidden;min-width:320px;min-height:180px}
+  .float .dec-head,.float .air-head{cursor:move;user-select:none;flex:none}
+  .grip{position:absolute;right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;
+    background:linear-gradient(135deg,transparent 50%,var(--border) 50%);border-radius:0 0 11px 0}
+  .dec-panel{display:flex;flex-direction:column}
   .dec-head{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border);font-size:13px}
   .dec-head button,.dec-controls button{background:var(--card);border:1px solid var(--border);
     color:var(--fg);border-radius:8px;padding:5px 10px;cursor:pointer;font:inherit}
@@ -63,13 +68,17 @@
   .dec-log .t{color:var(--muted)}
   .dec-log .k{color:var(--accent)}
   .dec-empty{color:var(--muted);padding:10px 12px}
-  .air{position:absolute;inset:0;background:var(--bg);display:flex;flex-direction:column;z-index:5}
+  .dec-hint{padding:6px 12px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border)}
+  .dec-badge{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--muted)}
+  .dec-badge.on{color:var(--accent)}
+  .dec-badge i{width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block}
+  .air{background:var(--bg);display:flex;flex-direction:column}
   .air-head{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border);font-size:13px}
   .air-head button{background:var(--card);border:1px solid var(--border);color:var(--fg);
     border-radius:8px;padding:4px 10px;cursor:pointer;font:inherit}
   /* Проценты от родителя схлопывались в полоску: родитель тянется по содержимому */
-  #map{height:clamp(220px, 42vh, 460px);flex:none;cursor:grab;background:#070a0e;display:block}
-  .air-table{flex:1;min-height:0;overflow:auto}
+  #map{flex:1 1 auto;min-height:120px;display:block;cursor:grab;background:#070a0e}
+  .air-table{flex:0 1 45%;min-height:0;overflow:auto}
   .air-table table{width:100%;border-collapse:collapse;font-size:12px}
   .air-table th,.air-table td{text-align:left;padding:5px 10px;border-bottom:1px solid var(--border)}
   .air-table th{color:var(--muted);font-weight:500;position:sticky;top:0;background:var(--panel)}
@@ -92,12 +101,13 @@
     <span class="mode" id="modeLabel">USB</span>
     <span class="state" id="state">подключение…</span>
     <button id="decBtn" class="head-btn">декодеры</button>
-    <button id="airBtn" class="head-btn">борта</button>
+    <button id="airBtn" class="head-btn">ADS-B</button>
     <span class="spacer"></span>
     <span class="state" id="rate"></span>
+    <span class="dec-badge" id="decChips"></span>
   </header>
 
-  <div class="dec-panel" id="decPanel" hidden>
+  <div class="dec-panel float" id="decPanel" hidden>
     <div class="dec-head">
       <strong>Декодеры</strong>
       <span class="state" id="decNow">все выключены</span>
@@ -120,7 +130,9 @@
         <option value="255">крутой спад</option>
       </select>
     </div>
+    <div class="dec-hint">Декодеры работают, пока открыта эта вкладка, даже если окно закрыто.</div>
     <div class="dec-log" id="decLog"><div class="dec-empty">пока ничего не поймано</div></div>
+    <div class="grip" data-grip></div>
   </div>
 
   <div class="strip" id="strip"></div>
@@ -128,7 +140,7 @@
   <main>
     <canvas id="spectrum"></canvas>
     <canvas id="water"></canvas>
-    <div class="air" id="airPanel" hidden>
+    <div class="air float" id="airPanel" hidden>
       <div class="air-head">
         <strong>Борта в эфире</strong>
         <span class="state" id="airCount"></span>
@@ -136,6 +148,7 @@
         <button id="airClose">закрыть</button>
       </div>
       <canvas id="map"></canvas>
+      <div class="grip" data-grip></div>
       <div class="air-table">
         <table>
           <thead><tr><th>позывной</th><th>борт</th><th>высота</th><th>скорость</th><th>курс</th><th>слышно</th></tr></thead>
@@ -648,6 +661,16 @@ function onWheel(e){
   setTimeout(refreshStatus, 800);
 }
 
+function setRate(hz){
+  const idx = RATE_STEPS.indexOf(hz);
+  if (idx < 0 || idx === rateIdx) return;
+  rateIdx = idx;
+  lastRateAt = Date.now();
+  if (ws.readyState === 1) ws.send(JSON.stringify({cmd: 'rate', hz}));
+  showMsg(`полоса захвата ${(hz/1e6).toFixed(3)} МГц, ${Math.round(hz/2048)} Гц на бин`, false);
+  setTimeout(refreshStatus, 800);
+}
+
 function refreshStatus(){
   fetch('/api/status').then(r=>r.json()).then(list=>{
     list.forEach(s=>{
@@ -842,8 +865,51 @@ modeSel.addEventListener('change', ()=>{
   sendControl();
 });
 
+// Плавающие окна: таскаются за заголовок, тянутся за угол, размер помнится
+function makeFloating(el, key, def){
+  const saved = JSON.parse(localStorage.getItem('float:' + key) || 'null') || def;
+  el.style.width = saved.w + 'px';
+  el.style.height = saved.h + 'px';
+  el.style.left = saved.x + 'px';
+  el.style.top = saved.y + 'px';
+
+  const save = ()=> localStorage.setItem('float:' + key, JSON.stringify({
+    x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight,
+  }));
+
+  const head = el.querySelector('.dec-head, .air-head');
+  let drag = null;
+  head.addEventListener('pointerdown', e=>{
+    if (['BUTTON','INPUT','SELECT'].includes(e.target.tagName)) return;
+    drag = {dx: e.clientX - el.offsetLeft, dy: e.clientY - el.offsetTop};
+    head.setPointerCapture(e.pointerId);
+  });
+  head.addEventListener('pointermove', e=>{
+    if (!drag || (e.buttons & 1) === 0) return;
+    el.style.left = Math.max(0, Math.min(innerWidth - 140, e.clientX - drag.dx)) + 'px';
+    el.style.top = Math.max(0, Math.min(innerHeight - 60, e.clientY - drag.dy)) + 'px';
+  });
+  const stop = ()=>{ if (drag) { drag = null; save(); } };
+  head.addEventListener('pointerup', stop);
+  head.addEventListener('pointercancel', stop);
+
+  const grip = el.querySelector('[data-grip]');
+  if (grip) {
+    let on = false;
+    grip.addEventListener('pointerdown', e=>{ on = true; grip.setPointerCapture(e.pointerId); e.preventDefault(); });
+    grip.addEventListener('pointermove', e=>{
+      if (!on) return;
+      el.style.width = Math.max(340, e.clientX - el.offsetLeft) + 'px';
+      el.style.height = Math.max(200, e.clientY - el.offsetTop) + 'px';
+      if (key === 'air') { fitMap(); drawMap(); }
+    });
+    grip.addEventListener('pointerup', ()=>{ on = false; save(); });
+  }
+}
+
 // декодеры
 const decPanel = document.getElementById('decPanel');
+const decFloat = makeFloating(decPanel, 'dec', {x: 48, y: 104, w: 560, h: 320});
 const decLog = document.getElementById('decLog');
 const decNow = document.getElementById('decNow');
 const decState = { aprs: false, pocsag: false, ft8: false };
@@ -860,16 +926,25 @@ document.querySelectorAll('.dec-toggle').forEach(btn=>{
     btn.classList.toggle('on', decState[kind]);
     const on = Object.entries(decState).filter(([,v])=>v).map(([k])=>k.toUpperCase());
     decNow.textContent = on.length ? 'включены: ' + on.join(', ') : 'все выключены';
+    updateDecChips();
     sendDecoder(kind, decState[kind]);
   });
 });
 
 // У каждого вида своя полоса: цифре нужен узкий канал, пейджингу пошире
 const DECODER_PRESET = {
-  aprs:   { mode: 'NFM', low: -6000, high: 6000, taps: 127 },
-  pocsag: { mode: 'NFM', low: -6000, high: 6000, taps: 127 },
-  ft8:    { mode: 'USB', low: 200, high: 2800, taps: 255 },
+  aprs:   { mode: 'NFM', low: -6000, high: 6000, taps: 127, rate: 1024000 },
+  pocsag: { mode: 'NFM', low: -6000, high: 6000, taps: 127, rate: 1024000 },
+  ft8:    { mode: 'USB', low: 200, high: 2800, taps: 255, rate: 1024000, taps255: true },
 };
+
+function updateDecChips(){
+  const box = document.getElementById('decChips');
+  const on = Object.entries(decState).filter(([, v]) => v).map(([k]) => k.toUpperCase());
+  box.innerHTML = on.length
+    ? on.map(n => `<span class="dec-badge on"><i></i>${n}</span>`).join(' ')
+    : '';
+}
 
 function sendDecoder(kind, on){
   if (ws.readyState !== 1) return;
@@ -888,6 +963,8 @@ function sendDecoder(kind, on){
       document.getElementById('bwHigh').value = preset.high;
       document.getElementById('slope').value = String(preset.taps);
       pushFilter();
+      // своя полоса захвата: у цифры она узкая, у бортов широкая
+      if (preset.rate) setRate(preset.rate);
     }
     addDecode(kind, 'слушаю ' + document.getElementById('freq').textContent, true);
   }
@@ -959,6 +1036,7 @@ fetch('/api/aircraft').then(r=>r.json()).then(list=>{
 }).catch(()=>{});
 
 const airPanel = document.getElementById('airPanel');
+const airFloat = makeFloating(airPanel, 'air', {x: 140, y: 96, w: 680, h: 460});
 const map = document.getElementById('map');
 const mctx = map.getContext('2d');
 
@@ -966,13 +1044,12 @@ const mctx = map.getContext('2d');
 function ensureAdsbRate(){
   const rx = cur();
   if (!rx) return;
-  if (Math.abs(rx.center - 1090000000) < 1200000 && rx.rate < 2000000) {
-    rateIdx = 0;
-    lastRateAt = Date.now();
-    if (ws.readyState === 1) ws.send(JSON.stringify({cmd: 'rate', hz: FULL_RATE}));
-    setTimeout(refreshStatus, 800);
-    showMsg('для приёма бортов ставлю полосу 2,4 МГц', false);
+  // борта живут на 1090 МГц и требуют широкой полосы: импульс 0,5 мкс
+  if (Math.abs(rx.center - 1090000000) > 1200000) {
+    tune(1090000000);
+    showMsg('настроился на 1090 МГц, это частота бортов', false);
   }
+  setRate(FULL_RATE);
 }
 
 document.getElementById('airBtn').addEventListener('click', ()=>{
