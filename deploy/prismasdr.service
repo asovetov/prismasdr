@@ -1,0 +1,18 @@
+[Unit]
+Description=Призма SDR — веб-приёмник
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=asovetov
+WorkingDirectory=/home/asovetov/proj/prismasdr
+ExecStart=/home/asovetov/proj/prismasdr/target/release/prismasdr
+Restart=always
+RestartSec=3
+# Свисток должен быть на шине до старта; если его нет, сервер поднимется в
+# демо-режиме и останется живым, поэтому падать по этому поводу не нужно
+Environment=RUST_LOG=info
+
+[Install]
+WantedBy=multi-user.target
