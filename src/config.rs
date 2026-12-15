@@ -42,6 +42,16 @@ pub struct RxConfig {
     /// номер приёмника, каким его видит драйвер
     #[serde(default)]
     pub device_index: u32,
+    /// чем принимать: rtl — свисток через rtl_sdr, soapy — любой SDR через rx_sdr
+    #[serde(default = "default_backend")]
+    pub backend: String,
+    /// строка драйвера для SoapySDR, например driver=airspy или driver=sdrplay
+    #[serde(default)]
+    pub driver: String,
+}
+
+fn default_backend() -> String {
+    "rtl".into()
 }
 
 fn default_rate() -> u32 {
@@ -61,6 +71,8 @@ impl Default for RxConfig {
             ppm: 0,
             bias_tee: false,
             device_index: 0,
+            backend: default_backend(),
+            driver: String::new(),
         }
     }
 }

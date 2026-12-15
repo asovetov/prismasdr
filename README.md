@@ -71,8 +71,10 @@ APRS и POCSAG проверены на синтезированных пакет
 FT8 проверен целиком: синтезированный сигнал проходит через сервер, `jt9`
 возвращает позывной. На живом эфире не проверялся.
 
-Поддержан только RTL-SDR. Airspy, SDRplay, HackRF и прочие описаны в
-документации, кода под них нет.
+RTL-SDR проверен живьём. Остальные SDR подключаются через SoapySDR: в админке у
+приёмника выбирается «другой SDR (rx_sdr)» и пишется строка драйвера, например
+`driver=airspy`. Нужны пакеты `soapysdr-tools` и `rx-tools`. На живых приборах не
+проверял: их у меня нет.
 
 Учётных записей нет. Доступ ограничивается по сети, откуда пришёл клиент, и для
 публичного сервера этого мало.
@@ -85,6 +87,8 @@ FT8 проверен целиком: синтезированный сигнал
 
 ```sh
 sudo apt install librtlsdr-dev rtl-sdr pkg-config build-essential
+# для Airspy, SDRplay, HackRF и прочих:
+# sudo apt install soapysdr-tools rx-tools
 cargo build --release
 ./target/release/prismasdr
 ```

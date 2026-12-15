@@ -701,7 +701,10 @@ async fn ws_loop(mut socket: WebSocket, app: App) {
 ///
 /// Так делает OpenWebRX+: драйвер живёт в своём процессе. Перестройка —
 /// перезапуск процесса, поэтому зависшее состояние тюнера не переезжает.
-fn spawn_rtl_sdr(
+/// Любой SDR через SoapySDR: rx_sdr отдаёт те же беззнаковые IQ, что и rtl_sdr.
+fn spawn_source(
+    backend: &str,
+    driver: &str,
     index: u32,
     center: u32,
     rate: u32,
@@ -709,6 +712,47 @@ fn spawn_rtl_sdr(
     ppm: i32,
 ) -> Result<(std::process::Child, std::sync::mpsc::Receiver<Vec<u8>>), String> {
     use std::io::Read;
+
+    if backend == "soapy" {
+        if driver.is_empty() {
+            return Err("для SoapySDR не указан драйвер, например driver=airspy".into());
+        }
+        let mut cmd = std::process::Command::new("rx_sdr");
+        cmd.arg("-d")
+            .arg(driver)
+            .arg("-f")
+            .arg(center.to_string())
+            .arg("-s")
+            .arg(rate.to_string())
+            .arg("-F")
+            .arg("CS8");
+        if gain_db >= 0.0 {
+            cmd.arg("-g").arg(format!("{gain_db:.1}"));
+        }
+        cmd.arg("-");
+        cmd.stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::inherit());
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("rx_sdr не запустился: {e}. Нужен пакет rx-tools"))?;
+        let mut out = child.stdout.take().ok_or("у rx_sdr нет выхода")?;
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+        std::thread::spawn(move || {
+            let mut buf = vec![0u8; 65_536];
+            loop {
+                match out.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        if tx.send(buf[..n].to_vec()).is_err() {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+        return Ok((child, rx));
+    }
 
     let mut cmd = std::process::Command::new("rtl_sdr");
     cmd.arg("-d")
@@ -906,7 +950,15 @@ fn run_hardware(
 
     let mut child: Option<std::process::Child> = None;
     let mut rx: std::sync::mpsc::Receiver<Vec<u8>> = {
-        let (c, r) = spawn_rtl_sdr(info.index, center, rate.max(cfg.rate_hz), gain, cfg.ppm)
+        let (c, r) = spawn_source(
+            &cfg.backend,
+            &cfg.driver,
+            info.index,
+            center,
+            rate.max(cfg.rate_hz),
+            gain,
+            cfg.ppm,
+        )
             .map_err(|e| anyhow::anyhow!(e))?;
         child = Some(c);
         r
@@ -1002,7 +1054,7 @@ fn run_hardware(
                 // порт должен освободиться до следующего запуска
                 std::thread::sleep(std::time::Duration::from_millis(300));
                 let cur_rate = status.rate_hz.load(Ordering::Relaxed);
-                match spawn_rtl_sdr(info.index, center, cur_rate, gain, cfg.ppm) {
+                match spawn_source(&cfg.backend, &cfg.driver, info.index, center, cur_rate, gain, cfg.ppm) {
                     Ok((c, r)) => {
                         child = Some(c);
                         rx = r;

@@ -146,6 +146,13 @@ function rxCard(cfg, live, i){
     <h3>Приёмник ${i+1} ${live && live.alive ? '· в работе' : '· нет приёма'}</h3>
     <div class="row"><label>Имя</label>
       <input type="text" data-k="name" value="${cfg.name || ''}"></div>
+    <div class="row"><label>Чем принимать</label>
+      <select data-k="backend">
+        <option value="rtl">RTL-SDR (rtl_sdr)</option>
+        <option value="soapy">другой SDR (rx_sdr)</option>
+      </select></div>
+    <div class="row"><label>Драйвер SoapySDR</label>
+      <input type="text" data-k="driver" placeholder="driver=airspy" value="${cfg.driver || ''}"></div>
     <div class="row"><label>Центральная частота, кГц</label>
       <input type="number" data-k="center" value="${Math.round((cfg.center_hz||0)/1000)}"></div>
     <div class="row"><label>Частота дискретизации</label>
@@ -236,7 +243,10 @@ function fill(){
   const box = document.getElementById('receivers');
   box.innerHTML = '';
   state.config.receivers.forEach((cfg, i) => {
-    box.appendChild(rxCard(cfg, state.receivers[i], i));
+    const card = rxCard(cfg, state.receivers[i], i);
+    const sel = card.querySelector('[data-k=backend]');
+    if (sel) sel.value = cfg.backend || 'rtl';
+    box.appendChild(card);
   });
 
   document.getElementById('presetsText').value = presetsToText(state.config.presets);
@@ -257,6 +267,8 @@ function collect(){
     ppm: parseInt(card.querySelector('[data-k=ppm]').value || 0, 10),
     bias_tee: card.querySelector('[data-k=bias]').checked,
     device_index: 0,
+    backend: card.querySelector('[data-k=backend]').value,
+    driver: card.querySelector('[data-k=driver]').value.trim(),
   }));
   const decoders = [...document.querySelectorAll('#decoders .rx')].map((card, i) => {
     const src = state.config.decoders[i] || {};
