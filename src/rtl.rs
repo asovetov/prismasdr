@@ -244,8 +244,16 @@ impl Device {
         if self.streaming.swap(true, Ordering::SeqCst) {
             return Err("поток приёма уже идёт — второй запуск запрещён".into());
         }
+        // снимаем флаг при любом выходе, включая панику: иначе после сбоя
+        // новый поток уже не запустится и водопад замрёт навсегда
+        struct Guard<'a>(&'a std::sync::atomic::AtomicBool);
+        impl Drop for Guard<'_> {
+            fn drop(&mut self) {
+                self.0.store(false, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+        let _guard = Guard(&self.streaming);
         let rc = unsafe { rtlsdr_read_async(self.raw, Some(cb), ctx, buffers, read_bytes) };
-        self.streaming.store(false, Ordering::SeqCst);
         if rc != 0 {
             return Err(format!("rtlsdr_read_async → {rc}"));
         }

@@ -783,6 +783,9 @@ fn run_hardware(
     let mut msgs: Vec<adsb::AdsbMessage> = Vec::new();
     let mut fix: Option<(u32, f64, f64)> = None;
     let mut last_aircraft = std::time::Instant::now();
+    // если поток молчит дольше трёх секунд, приёмник считаем отвалившимся:
+    // свисток после переподключения может открыться, но не отдавать данные
+    let mut last_data = std::time::Instant::now();
     let mut last_stat = std::time::Instant::now();
 
     let mut last_gain = 0.0f64;
@@ -862,6 +865,7 @@ fn run_hardware(
 
         match rx.recv_timeout(std::time::Duration::from_millis(100)) {
             Ok(chunk) => {
+                last_data = std::time::Instant::now();
                 if chunk.len() < FFT_BINS * 2 {
                     continue;
                 }
@@ -946,7 +950,13 @@ fn run_hardware(
                     );
                 }
             }
-            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Timeout) => {
+                if last_data.elapsed() > std::time::Duration::from_secs(3) {
+                    status.alive.store(false, Ordering::Relaxed);
+                    break Err(anyhow::anyhow!("поток молчит дольше трёх секунд"));
+                }
+                continue;
+            }
             Err(RecvTimeoutError::Disconnected) => break Err(anyhow::anyhow!("поток прерван")),
         }
     };

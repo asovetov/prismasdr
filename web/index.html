@@ -472,6 +472,21 @@ ws.onopen = () => {
   pushFilter();
   Object.entries(decState).forEach(([k, on])=>{ if (on) sendDecoder(k, true); });
 };
+// Сторож на стороне страницы: если спектр перестал приходить, соединение
+// не считается живым. Так отвал приёмника виден и на чужом компьютере.
+let lastFrameAt = Date.now();
+setInterval(()=>{
+  const quiet = Date.now() - lastFrameAt;
+  if (quiet > 6000 && ws.readyState === 1) {
+    stateEl.textContent = 'приёмник молчит, переподключаюсь';
+    stateEl.classList.add('bad');
+    ws.close();
+  } else if (quiet > 3000) {
+    stateEl.textContent = 'нет данных от приёмника';
+    stateEl.classList.add('bad');
+  }
+}, 1000);
+
 ws.onclose = () => { stateEl.textContent = 'связи нет, переподключение'; stateEl.classList.add('bad');
   setTimeout(()=>location.reload(), 2000); };
 ws.onerror = () => { stateEl.textContent = 'ошибка связи'; stateEl.classList.add('bad'); };
@@ -498,6 +513,11 @@ ws.onmessage = (ev) => {
 
   const rx = receivers.find(r=>r.id === id);
   if (!rx) return;
+  lastFrameAt = Date.now();
+  if (stateEl.classList.contains('bad')) {
+    stateEl.textContent = 'связь есть';
+    stateEl.classList.remove('bad');
+  }
   rx.center = center;
   if (!anchor) anchor = center;
   // если прибор ушёл дальше половины полосы — переставляем центр экрана,
