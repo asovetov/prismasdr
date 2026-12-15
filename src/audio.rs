@@ -144,6 +144,10 @@ pub struct Channel {
     agc: f32,
     deemp: f32,
     deemp_k: f32,
+    /// полоса пропускания относительно настройки, Гц
+    lower_hz: f32,
+    upper_hz: f32,
+    rate: f32,
 }
 
 impl Channel {
@@ -165,7 +169,9 @@ impl Channel {
         Self {
             mode,
             offset_hz,
-            nco_step: -2.0 * PI * (offset_hz + mode.carrier_shift()) / sample_rate,
+            nco_step: -2.0 * PI
+                * (offset_hz + (band / 2.0 + (-band / 2.0)) / 2.0 + mode.carrier_shift())
+                / sample_rate,
             nco_phase: 0.0,
             stage1_i: Decimator::new(63, c1, d1),
             stage1_q: Decimator::new(63, c1, d1),
@@ -177,16 +183,48 @@ impl Channel {
             deemp: 0.0,
             // постоянная времени 50 мкс, шаг 1/48000
             deemp_k: 1.0 / (48_000.0 * 50e-6 + 1.0),
+            lower_hz: -band / 2.0,
+            upper_hz: band / 2.0,
+            rate: sample_rate,
         }
     }
 
     pub fn set_offset(&mut self, offset_hz: f32, sample_rate: f32) {
         self.offset_hz = offset_hz;
-        self.nco_step = -2.0 * PI * (offset_hz + self.mode.carrier_shift()) / sample_rate;
+        let center = offset_hz + (self.lower_hz + self.upper_hz) / 2.0;
+        self.nco_step = -2.0 * PI * center / sample_rate;
     }
 
     pub fn set_mode(&mut self, mode: Mode) {
         self.mode = mode;
+    }
+
+    /// Полоса пропускания: нижняя и верхняя границы относительно настройки,
+    /// и крутизна спада в отводах фильтра (чем больше, тем круче).
+    pub fn set_passband(&mut self, lower_hz: f32, upper_hz: f32, taps: usize) {
+        let lower = lower_hz.min(upper_hz - 200.0).max(-self.rate / 2.0);
+        let upper = upper_hz.max(lower + 200.0).min(self.rate / 2.0);
+        self.lower_hz = lower;
+        self.upper_hz = upper;
+
+        // сигнал переносим так, чтобы середина полосы легла на нулевую частоту
+        let center = self.offset_hz + (lower + upper) / 2.0;
+        self.nco_step = -2.0 * PI * center / self.rate;
+
+        // вторая ступень режет по половине ширины полосы
+        let half = ((upper - lower) / 2.0).max(200.0);
+        let nyq2 = self.rate / (2.0 * self.stage1_step() as f32 * self.stage2_step() as f32);
+        let c2 = (half / nyq2).min(0.92);
+        self.stage2_i = Decimator::new(taps.max(31), c2, self.stage2_step());
+        self.stage2_q = Decimator::new(taps.max(31), c2, self.stage2_step());
+    }
+
+    fn stage1_step(&self) -> usize {
+        self.stage1_i.step
+    }
+
+    fn stage2_step(&self) -> usize {
+        self.stage2_i.step
     }
 
     /// iq — байты I,Q со знаком. audio — сюда пишется звук.

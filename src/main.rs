@@ -419,6 +419,10 @@ async fn ws_loop(mut socket: WebSocket, app: App) {
 
     // Декодеры живут у слушателя и слушают то, на что он настроился:
     // у каждого своя частота, поэтому включаются по одному из интерфейса.
+    let mut band_low = -1200.0f32;
+    let mut band_high = 1200.0f32;
+    let mut band_taps = 127usize;
+
     let mut dec_aprs: Option<aprs::AprsDemod> = None;
     let mut dec_pocsag = false;
     let mut dec_baud: u32 = 1200;
@@ -454,7 +458,9 @@ async fn ws_loop(mut socket: WebSocket, app: App) {
                     if r != rate { rate = r; chan = None; }
                     if chan.is_none() {
                         waiting.clear();
-                        chan = Some(audio::Channel::new(mode, offset_hz, rate as f32));
+                        let mut ch = audio::Channel::new(mode, offset_hz, rate as f32);
+                        ch.set_passband(band_low, band_high, band_taps);
+                        chan = Some(ch);
                     }
                     produced.clear();
                     if let Some(ch) = chan.as_mut() {
@@ -551,6 +557,17 @@ async fn ws_loop(mut socket: WebSocket, app: App) {
                         Some("decoder") => {
                             let kind = v.get("kind").and_then(|k| k.as_str()).unwrap_or("");
                             let on = v.get("on").and_then(|b| b.as_bool()).unwrap_or(false);
+                            let on_air = app.receivers[selected]
+                                .status
+                                .center_hz
+                                .load(Ordering::Relaxed) as f64
+                                + offset_hz as f64;
+                            info!(
+                                "декодер {} {} на {:.3} МГц",
+                                kind,
+                                if on { "включён" } else { "выключен" },
+                                on_air / 1e6
+                            );
                             match kind {
                                 "aprs" => {
                                     dec_aprs = if on { Some(aprs::AprsDemod::new(48_000.0)) } else { None };
@@ -580,6 +597,24 @@ async fn ws_loop(mut socket: WebSocket, app: App) {
                                 }
                                 _ => {}
                             }
+                        }
+                        Some("filter") => {
+                            if let Some(l) = v.get("low_hz").and_then(|x| x.as_f64()) {
+                                band_low = l as f32;
+                            }
+                            if let Some(h) = v.get("high_hz").and_then(|x| x.as_f64()) {
+                                band_high = h as f32;
+                            }
+                            if let Some(t) = v.get("taps").and_then(|x| x.as_u64()) {
+                                band_taps = (t as usize).clamp(31, 511);
+                            }
+                            if let Some(ch) = chan.as_mut() {
+                                ch.set_passband(band_low, band_high, band_taps);
+                            }
+                            info!(
+                                "полоса пропускания: {:.0}…{:.0} Гц, спад {} отводов",
+                                band_low, band_high, band_taps
+                            );
                         }
                         Some("tune") => {
                             if let Some(hz) = v.get("center_hz").and_then(|h| h.as_u64()) {

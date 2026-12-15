@@ -44,6 +44,25 @@
   #band{height:52px;cursor:ew-resize}
 
   /* лента приёмников: у каждого свой живой мини-водопад */
+  .dec-panel{position:absolute;left:0;right:0;top:0;z-index:6;background:var(--panel);
+    border-bottom:1px solid var(--border);display:flex;flex-direction:column;max-height:62%}
+  .dec-head{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border);font-size:13px}
+  .dec-head button,.dec-controls button{background:var(--card);border:1px solid var(--border);
+    color:var(--fg);border-radius:8px;padding:5px 10px;cursor:pointer;font:inherit}
+  .dec-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;
+    border-bottom:1px solid var(--border);font-size:12px}
+  .dec-controls input{width:80px;background:var(--card);border:1px solid var(--border);
+    color:var(--fg);border-radius:8px;padding:4px 6px;font:inherit}
+  .dec-controls select{background:var(--card);border:1px solid var(--border);color:var(--fg);
+    border-radius:8px;padding:4px 6px;font:inherit}
+  .dec-controls .sep{width:1px;height:20px;background:var(--border)}
+  .dec-controls .lbl{color:var(--muted)}
+  .dec-toggle.on{border-color:var(--accent);color:var(--accent)}
+  .dec-log{overflow:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+  .dec-log .line{padding:4px 12px;border-bottom:1px solid var(--border);white-space:pre-wrap}
+  .dec-log .t{color:var(--muted)}
+  .dec-log .k{color:var(--accent)}
+  .dec-empty{color:var(--muted);padding:10px 12px}
   .air{position:absolute;inset:0;background:var(--bg);display:flex;flex-direction:column;z-index:5}
   .air-head{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border);font-size:13px}
   .air-head button{background:var(--card);border:1px solid var(--border);color:var(--fg);
@@ -71,10 +90,37 @@
     <span class="freq" id="freq">—</span>
     <span class="mode" id="modeLabel">USB</span>
     <span class="state" id="state">подключение…</span>
+    <button id="decBtn" class="head-btn">декодеры</button>
     <button id="airBtn" class="head-btn">борта</button>
     <span class="spacer"></span>
     <span class="state" id="rate"></span>
   </header>
+
+  <div class="dec-panel" id="decPanel" hidden>
+    <div class="dec-head">
+      <strong>Декодеры</strong>
+      <span class="state" id="decNow">все выключены</span>
+      <span class="spacer"></span>
+      <button id="decClose">закрыть</button>
+    </div>
+    <div class="dec-controls">
+      <button class="dec-toggle" data-dec="aprs">APRS</button>
+      <button class="dec-toggle" data-dec="pocsag">POCSAG</button>
+      <button class="dec-toggle" data-dec="ft8">FT8</button>
+      <span class="sep"></span>
+      <span class="lbl">полоса</span>
+      <input id="bwLow" type="number" value="-1200" step="100" title="нижняя граница, Гц">
+      <span class="lbl">…</span>
+      <input id="bwHigh" type="number" value="1200" step="100" title="верхняя граница, Гц">
+      <span class="lbl">Гц</span>
+      <select id="slope">
+        <option value="63">мягкий спад</option>
+        <option value="127" selected>обычный</option>
+        <option value="255">крутой спад</option>
+      </select>
+    </div>
+    <div class="dec-log" id="decLog"><div class="dec-empty">пока ничего не поймано</div></div>
+  </div>
 
   <div class="strip" id="strip"></div>
 
@@ -389,7 +435,13 @@ function fmt(hz){
 const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
 ws.binaryType = 'arraybuffer';
 
-ws.onopen = () => { stateEl.textContent = 'связь есть'; stateEl.classList.remove('bad'); sendControl(); };
+ws.onopen = () => {
+  stateEl.textContent = 'связь есть';
+  stateEl.classList.remove('bad');
+  sendControl();
+  pushFilter();
+  Object.entries(decState).forEach(([k, on])=>{ if (on) sendDecoder(k, true); });
+};
 ws.onclose = () => { stateEl.textContent = 'связи нет, переподключение'; stateEl.classList.add('bad');
   setTimeout(()=>location.reload(), 2000); };
 ws.onerror = () => { stateEl.textContent = 'ошибка связи'; stateEl.classList.add('bad'); };
@@ -402,6 +454,7 @@ ws.onmessage = (ev) => {
       const m = JSON.parse(new TextDecoder().decode(buf));
       if (m.cmd === 'error') showMsg(m.reason, true);
       if (m.cmd === 'aircraft') { aircraft = m.list || []; renderAircraft(); }
+      if (m.cmd === 'decode') addDecode(m.kind || 'декод', m.text || '');
     } catch(_){}
     return;
   }
@@ -648,6 +701,24 @@ function bandRelease(e){
   dragBand = false;
   try { band.releasePointerCapture(e.pointerId); } catch(_){}
 }
+// Колесо над шкалой диапазона двигает окно по частоте мелкими шагами.
+// Именно двигает, а не зумит: зум живёт на водопаде.
+band.addEventListener('wheel', e=>{
+  const rx = cur(); if (!rx) return;
+  e.preventDefault();
+  const w = band.width;
+  const cx = bandX(rx.center);
+  // шаг в пикселях шкалы: с Shift крупнее, без него совсем мелкий
+  const stepPx = (e.shiftKey ? 10 : 2.5) * (w / 1000);
+  const dir = e.deltaY > 0 ? 1 : -1;
+  const nx = Math.max(1, Math.min(w - 1, cx + dir * stepPx));
+  const hz = bandHz(nx);
+  // метку двигаем сразу, не дожидаясь подтверждения от прибора
+  rx.center = hz;
+  drawBand();
+  bandApply(hz);
+}, {passive:false});
+
 band.addEventListener('pointerup', bandRelease);
 band.addEventListener('pointercancel', bandRelease);
 band.addEventListener('pointerleave', e=>{ if ((e.buttons & 1) === 0) bandRelease(e); });
@@ -707,6 +778,82 @@ modeSel.addEventListener('change', ()=>{
   mode = modeSel.value;
   modeLabel.textContent = mode;
   sendControl();
+});
+
+// ---------- декодеры ----------
+const decPanel = document.getElementById('decPanel');
+const decLog = document.getElementById('decLog');
+const decNow = document.getElementById('decNow');
+const decState = { aprs: false, pocsag: false, ft8: false };
+
+document.getElementById('decBtn').addEventListener('click', ()=>{
+  decPanel.hidden = !decPanel.hidden;
+});
+document.getElementById('decClose').addEventListener('click', ()=>{ decPanel.hidden = true; });
+
+document.querySelectorAll('.dec-toggle').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    const kind = btn.dataset.dec;
+    decState[kind] = !decState[kind];
+    btn.classList.toggle('on', decState[kind]);
+    const on = Object.entries(decState).filter(([,v])=>v).map(([k])=>k.toUpperCase());
+    decNow.textContent = on.length ? 'включены: ' + on.join(', ') : 'все выключены';
+    sendDecoder(kind, decState[kind]);
+  });
+});
+
+// У каждого вида своя полоса: цифре нужен узкий канал, пейджингу пошире
+const DECODER_PRESET = {
+  aprs:   { mode: 'NFM', low: -6000, high: 6000, taps: 127 },
+  pocsag: { mode: 'NFM', low: -6000, high: 6000, taps: 127 },
+  ft8:    { mode: 'USB', low: 200, high: 2800, taps: 255 },
+};
+
+function sendDecoder(kind, on){
+  if (ws.readyState !== 1) return;
+  const msg = {cmd: 'decoder', kind, on};
+  if (kind === 'pocsag') msg.baud = 1200;
+  ws.send(JSON.stringify(msg));
+
+  if (on) {
+    const preset = DECODER_PRESET[kind];
+    if (preset) {
+      mode = preset.mode;
+      document.getElementById('modeSel').value = preset.mode;
+      modeLabel.textContent = preset.mode;
+      sendControl();
+      document.getElementById('bwLow').value = preset.low;
+      document.getElementById('bwHigh').value = preset.high;
+      document.getElementById('slope').value = String(preset.taps);
+      pushFilter();
+    }
+    addDecode(kind, 'слушаю ' + document.getElementById('freq').textContent, true);
+  }
+}
+
+function addDecode(kind, text, local){
+  if (decLog.querySelector('.dec-empty')) decLog.innerHTML = '';
+  const line = document.createElement('div');
+  line.className = 'line';
+  const t = new Date().toLocaleTimeString('ru-RU');
+  line.innerHTML = `<span class="t">${t}</span> <span class="k">${kind.toUpperCase()}</span> ${local ? '' : ''}`;
+  line.appendChild(document.createTextNode(' ' + text));
+  decLog.prepend(line);
+  while (decLog.childElementCount > 200) decLog.lastElementChild.remove();
+}
+
+// полоса пропускания
+function pushFilter(){
+  if (ws.readyState !== 1) return;
+  ws.send(JSON.stringify({
+    cmd: 'filter',
+    low_hz: parseFloat(document.getElementById('bwLow').value) || -1200,
+    high_hz: parseFloat(document.getElementById('bwHigh').value) || 1200,
+    taps: parseInt(document.getElementById('slope').value, 10) || 127,
+  }));
+}
+['bwLow', 'bwHigh', 'slope'].forEach(id=>{
+  document.getElementById(id).addEventListener('change', pushFilter);
 });
 
 // ---------- борта: карта и таблица ----------
