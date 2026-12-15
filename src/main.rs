@@ -793,26 +793,9 @@ fn run_receiver(
     loop {
         // Прибор пробуем раз в минуту, а не на каждом круге: иначе демо
         // и железо дёргают друг друга.
-        // Прибор перестаёт отвечать по внутренней шине: сбрасываем USB-порт,
-        // это возвращает его в строй без переподключения руками. Раз в минуту.
-        if step >= 2 && last_usb_reset.elapsed().as_secs() >= 60 {
-            last_usb_reset = std::time::Instant::now();
-            match std::process::Command::new("sudo")
-                .args(["-n", "/usr/local/bin/prisma-usb-reset"])
-                .output()
-            {
-                Ok(o) if o.status.success() => {
-                    info!("приёмник #{id}: сбросил USB-порт свистка");
-                    std::thread::sleep(std::time::Duration::from_secs(3));
-                }
-                Ok(o) => warn!(
-                    "приёмник #{id}: сброс порта не удался: {}",
-                    String::from_utf8_lossy(&o.stderr).trim()
-                ),
-                Err(e) => warn!("приёмник #{id}: сброс порта не запустился: {e}"),
-            }
-        }
-
+        // Сброс USB-порта делаем только вручную: скрипт deploy/prisma-usb-reset.
+        // Автоматически его дёргать нельзя, сброс рвёт уже рабочее подключение
+        // и прибор после него не отдаёт данные.
         let demo = demo || DEMO_ON.load(Ordering::Relaxed);
         let retry_hw = step < 3 || last_hw_try.elapsed().as_secs() >= 20;
         let hard_ok = !demo && info.is_some() && retry_hw;
@@ -849,7 +832,11 @@ fn run_receiver(
             step += 1;
             // Частые переоткрытия заставляют страницу мигать, а тюнеру не помогают.
             if step >= 3 && step % 10 == 3 {
-                let msg = "прибор не отвечает: показываю демо, проверяю раз в минуту";
+                let msg = if demo {
+                    "прибор не отвечает: показываю демо, проверяю раз в минуту"
+                } else {
+                    "прибор не отвечает: данных нет, проверяю раз в минуту"
+                };
                 *status.last_error.lock().unwrap() = msg.to_string();
                 warn!("приёмник #{id}: {msg}");
             }
@@ -927,6 +914,8 @@ fn run_hardware(
     let mut msgs: Vec<adsb::AdsbMessage> = Vec::new();
     let mut fix: Option<(u32, f64, f64)> = None;
     let mut last_aircraft = std::time::Instant::now();
+    let mut last_frame_sent =
+        std::time::Instant::now() - std::time::Duration::from_millis(100);
     // если поток молчит дольше трёх секунд, приёмник считаем отвалившимся:
     // свисток после переподключения может открыться, но не отдавать данные
     let mut last_data = std::time::Instant::now();
@@ -1025,6 +1014,12 @@ fn run_hardware(
                 if chunk.len() < FFT_BINS * 2 {
                     continue;
                 }
+                // Кадры уходят не чаще двадцати в секунду: при сотне в секунду
+                // браузер не успевал рисовать и отставать начинал звук.
+                if last_frame_sent.elapsed() < std::time::Duration::from_millis(50) {
+                    continue;
+                }
+                last_frame_sent = std::time::Instant::now();
                 let bins = spectrum.compute(&chunk);
                 let frame = Arc::new(dsp::pack_frame(
                     id,

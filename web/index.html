@@ -489,16 +489,28 @@ function fmt(hz){
 }
 
 // связь
-const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
-ws.binaryType = 'arraybuffer';
+let ws;
+connect();
 
-ws.onopen = () => {
+function connect(){
+  const sock = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  sock.binaryType = 'arraybuffer';
+  sock.onopen = onOpen;
+  sock.onmessage = onMessage;
+  sock.onclose = onClose;
+  sock.onerror = () => { stateEl.textContent = 'ошибка связи'; stateEl.classList.add('bad'); };
+  ws = sock;
+  return sock;
+}
+
+function onOpen() {
   stateEl.textContent = 'связь есть';
   stateEl.classList.remove('bad');
   sendControl();
   pushFilter();
   Object.entries(decState).forEach(([k, on])=>{ if (on) sendDecoder(k, true); });
-};
+  restoreState();
+}
 // Сторож на стороне страницы: если спектр перестал приходить, соединение
 // не считается живым. Так отвал приёмника виден и на чужом компьютере.
 let lastFrameAt = Date.now();
@@ -514,11 +526,13 @@ setInterval(()=>{
   }
 }, 1000);
 
-ws.onclose = () => { stateEl.textContent = 'связи нет, переподключение'; stateEl.classList.add('bad');
-  setTimeout(()=>location.reload(), 2000); };
-ws.onerror = () => { stateEl.textContent = 'ошибка связи'; stateEl.classList.add('bad'); };
+function onClose() {
+  stateEl.textContent = 'связи нет, переподключаюсь';
+  stateEl.classList.add('bad');
+  setTimeout(connect, 1500);
+}
 
-ws.onmessage = (ev) => {
+function onMessage(ev) {
   const buf = new Uint8Array(ev.data);
   if (buf[0] === 0x02) { pushAudio(ev.data); return; }
   if (buf[0] === 0x7b) {
@@ -577,6 +591,31 @@ fetch('/api/status').then(r=>r.json()).then(list=>{
   drawWater();
   drawBand();
 });
+
+function saveState(){
+  try {
+    localStorage.setItem('prisma', JSON.stringify({
+      center: rx.center, mode,
+      low: +document.getElementById('bwLow').value,
+      high: +document.getElementById('bwHigh').value,
+    }));
+  } catch(e){}
+}
+
+function restoreState(){
+  try {
+    const st = JSON.parse(localStorage.getItem('prisma') || 'null');
+    if (!st || !st.center) return;
+    mode = st.mode || mode;
+    const ms = document.getElementById('modeSel');
+    if (ms) ms.value = mode;
+    if (st.low) document.getElementById('bwLow').value = st.low;
+    if (st.high) document.getElementById('bwHigh').value = st.high;
+    pushFilter();
+    if (Math.abs((rx.center || 0) - st.center) > 1000) tune(st.center);
+    sendControl();
+  } catch(e){}
+}
 
 function sendControl(extra){
   if (ws.readyState !== 1) return;
@@ -874,6 +913,7 @@ function applyPreset(p){
   tune(p.hz);
   if (typeof freqEl !== 'undefined' && freqEl) freqEl.textContent = fmt(p.hz);
   sendControl();
+  saveState();
   document.querySelectorAll('#presets button').forEach(b=>b.classList.remove('on'));
   const btn = document.querySelector(`#presets button[data-hz="${p.hz}"]`);
   if (btn) btn.classList.add('on');
@@ -910,7 +950,7 @@ function pushAudio(data){
   const merged = new Float32Array(ring.length + n);
   merged.set(ring, 0);
   merged.set(chunk, ring.length);
-  ring = merged.length > 12000 ? merged.subarray(merged.length - 12000) : merged;
+  ring = merged.length > 4800 ? merged.subarray(merged.length - 4800) : merged;
 }
 
 const audioBtn = document.getElementById('audioBtn');
