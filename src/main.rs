@@ -1,5 +1,6 @@
 //! Призма SDR — сервер приёма. Этап 0: один свисток, водопад, настройка.
 
+mod audio;
 mod dsp;
 mod rtl;
 
@@ -26,6 +27,7 @@ const READ_BYTES: usize = FFT_BINS * 2 * 4; // четыре набора IQ на
 #[derive(Clone)]
 struct App {
     frames: broadcast::Sender<Arc<Vec<u8>>>,
+    iq: broadcast::Sender<Arc<Vec<u8>>>,
     cmd: mpsc::UnboundedSender<Cmd>,
     status: Arc<Status>,
 }
@@ -77,10 +79,12 @@ async fn main() -> anyhow::Result<()> {
 
     let status = Arc::new(Status::default());
     let (frames, _) = broadcast::channel::<Arc<Vec<u8>>>(16);
+    let (iq, _) = broadcast::channel::<Arc<Vec<u8>>>(64);
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<Cmd>();
 
     let app_state = App {
         frames: frames.clone(),
+        iq: iq.clone(),
         cmd: cmd_tx,
         status: status.clone(),
     };
@@ -89,11 +93,12 @@ async fn main() -> anyhow::Result<()> {
     {
         let status = status.clone();
         let frames = frames.clone();
+        let iq = iq.clone();
         let first = devices.first().cloned();
         std::thread::spawn(move || {
             let result = match first {
-                Some(info) if !demo => run_receiver(info, status, frames, cmd_rx),
-                _ => run_demo(status, frames, cmd_rx),
+                Some(info) if !demo => run_receiver(info, status, frames, iq, cmd_rx),
+                _ => run_demo(status, frames, iq, cmd_rx),
             };
             if let Err(e) = result {
                 warn!("приём остановлен: {e}");
@@ -140,18 +145,80 @@ async fn ws_handler(ws: WebSocketUpgrade, State(app): State<App>) -> impl IntoRe
 
 async fn ws_loop(mut socket: WebSocket, app: App) {
     let mut rx = app.frames.subscribe();
+    let mut iq_rx = app.iq.subscribe();
+
+    let mut audio_on = false;
+    let mut chan: Option<audio::Channel> = None;
+    let mut offset_hz = 0.0f32;
+    let mut mode = audio::Mode::Usb;
+    let mut waiting: Vec<f32> = Vec::new();
+    let mut rate = app.status.rate_hz.load(Ordering::Relaxed);
+
     loop {
         tokio::select! {
             frame = rx.recv() => match frame {
                 Ok(bytes) => {
-                    if socket.send(Message::Binary(bytes.as_ref().clone())).await.is_err() {
+                    if socket.send(Message::Binary(bytes.as_ref().clone().into())).await.is_err() {
                         break;
                     }
                 }
                 Err(broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(_) => break,
             },
+
+            chunk = iq_rx.recv(), if audio_on => match chunk {
+                Ok(bytes) => {
+                    let r = app.status.rate_hz.load(Ordering::Relaxed);
+                    if r != rate { rate = r; chan = None; }
+                    if chan.is_none() {
+                        waiting.clear();
+                        chan = Some(audio::Channel::new(mode, offset_hz, rate as f32));
+                    }
+                    let Some(ch) = chan.as_mut() else { continue };
+                    ch.process(&bytes, &mut waiting);
+                    while waiting.len() >= 960 {
+                        let samples: Vec<f32> = waiting.drain(..960).collect();
+                        let center = app.status.center_hz.load(Ordering::Relaxed);
+                        let frame = audio::pack_audio(center, &samples);
+                        if socket.send(Message::Binary(frame.into())).await.is_err() {
+                            return;
+                        }
+                    }
+                }
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => continue,
+            },
+
             incoming = socket.recv() => match incoming {
+                Some(Ok(Message::Text(text))) => {
+                    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
+                    match v.get("cmd").and_then(|c| c.as_str()) {
+                        Some("audio") => {
+                            audio_on = v.get("on").and_then(|b| b.as_bool()).unwrap_or(true);
+                            if let Some(m) = v.get("mode").and_then(|m| m.as_str()) {
+                                mode = audio::Mode::from_str(m);
+                                chan = None;
+                            }
+                            if let Some(o) = v.get("offset_hz").and_then(|o| o.as_f64()) {
+                                offset_hz = o as f32;
+                                match chan.as_mut() {
+                                    Some(ch) => ch.set_offset(offset_hz, rate as f32),
+                                    None => {}
+                                }
+                            }
+                            if !audio_on {
+                                chan = None;
+                                waiting.clear();
+                            }
+                        }
+                        Some("tune") => {
+                            if let Some(hz) = v.get("center_hz").and_then(|h| h.as_u64()) {
+                                let _ = app.cmd.send(Cmd::Center(hz as u32));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 Some(Ok(Message::Close(_))) | None => break,
                 _ => {}
             },
@@ -159,13 +226,13 @@ async fn ws_loop(mut socket: WebSocket, app: App) {
     }
 }
 
-/// Демо-источник: два «сигнала» и шум. Нужен, чтобы проверять цепочку без свистка.
 fn run_demo(
     status: Arc<Status>,
     frames: broadcast::Sender<Arc<Vec<u8>>>,
+    iq: broadcast::Sender<Arc<Vec<u8>>>,
     mut cmd_rx: mpsc::UnboundedReceiver<Cmd>,
 ) -> anyhow::Result<()> {
-    let rate: u32 = 2_048_000;
+    let rate: u32 = 2_400_000;
     status.rate_hz.store(rate, Ordering::Relaxed);
     status.center_hz.store(14_074_000, Ordering::Relaxed);
     *status.device.lock().unwrap() = "демо (без свистка)".to_string();
@@ -205,6 +272,7 @@ fn run_demo(
             bins,
         ));
         let _ = frames.send(frame);
+        let _ = iq.send(Arc::new(buf.clone()));
         std::thread::sleep(std::time::Duration::from_millis(60));
     }
 }
@@ -213,13 +281,14 @@ fn run_receiver(
     info: rtl::DeviceInfo,
     status: Arc<Status>,
     frames: broadcast::Sender<Arc<Vec<u8>>>,
+    iq: broadcast::Sender<Arc<Vec<u8>>>,
     mut cmd_rx: mpsc::UnboundedReceiver<Cmd>,
 ) -> anyhow::Result<()> {
     let dev = rtl::Device::open(info.index).map_err(|e| anyhow::anyhow!(e))?;
 
     let center = 14_074_000;
     let (got_center, got_rate) = dev
-        .configure(center, 2_048_000, 0)
+        .configure(center, 2_400_000, 0)
         .map_err(|e| anyhow::anyhow!(e))?;
     dev.set_gain(-1.0); // автоусиление на старте
 
@@ -259,6 +328,7 @@ fn run_receiver(
             bins,
         ));
         let _ = frames.send(frame);
+        let _ = iq.send(Arc::new(buf[..got].to_vec()));
     }
 
     Ok(())

@@ -29,8 +29,10 @@
   .tune{display:flex;align-items:center;gap:6px}
   .tune input{width:130px;background:var(--card);border:1px solid var(--border);color:var(--fg);
     border-radius:8px;padding:5px 8px;font:inherit}
-  .tune button{background:var(--card);border:1px solid var(--border);color:var(--fg);
-    border-radius:8px;padding:5px 10px;cursor:pointer;font:inherit}
+  .tune button,footer button,footer select{background:var(--card);border:1px solid var(--border);
+    color:var(--fg);border-radius:8px;padding:5px 10px;cursor:pointer;font:inherit}
+  footer select{padding:5px 6px}
+  #audioBtn.on{border-color:var(--accent);color:var(--accent)}
   .band{position:relative;border-top:1px solid var(--border);background:var(--panel)}
   #band{height:52px;cursor:ew-resize}
   .band-hint{position:absolute;right:10px;top:6px;font-size:11px;color:var(--muted);pointer-events:none}
@@ -59,6 +61,11 @@
       <input id="tuneInput" inputmode="numeric" placeholder="частота, кГц">
       <button id="tuneBtn">настроить</button>
     </div>
+    <button id="audioBtn">звук выкл</button>
+    <select id="modeSel">
+      <option>USB</option><option>LSB</option><option>AM</option>
+      <option>NFM</option><option>CW</option>
+    </select>
     <span>усиление</span>
     <input id="gain" type="range" min="0" max="40" value="0" step="0.1">
     <span id="gainVal">авто</span>
@@ -75,6 +82,9 @@ const gainEl = document.getElementById('gain');
 const gainVal = document.getElementById('gainVal');
 
 let centerHz = 0, rateHz = 0;
+let offsetHz = 0;          // настройка внутри окна, от центра
+let mode = 'USB';
+let audioOn = false;
 let spec = new Float32Array(BINS).fill(-110);
 let img = null, sctx = spectrum.getContext('2d'), wctx = water.getContext('2d');
 
@@ -126,6 +136,19 @@ function drawWater(){
   }
   wctx.putImageData(img,0,0);
 
+  // полоса приёма слушателя
+  if (offsetHz) {
+    const cx = (0.5 + offsetHz / rateHz) * w;
+    const bw = Math.max(2, (2400 / rateHz) * w);
+    wctx.fillStyle = 'rgba(255,255,255,.10)';
+    wctx.fillRect(cx - bw/2, 0, bw, h);
+    wctx.strokeStyle = 'rgba(255,255,255,.85)';
+    wctx.lineWidth = 1;
+    wctx.beginPath();
+    wctx.moveTo(cx, 0); wctx.lineTo(cx, h);
+    wctx.stroke();
+  }
+
   // ось частот
   const dpr = w / water.getBoundingClientRect().width;
   wctx.font = `${Math.round(10*dpr)}px system-ui, sans-serif`;
@@ -155,6 +178,7 @@ ws.onerror = () => { stateEl.textContent = 'ошибка связи'; stateEl.cl
 
 ws.onmessage = (ev) => {
   const buf = new Uint8Array(ev.data);
+  if (buf[0] === 0x02) { pushAudio(ev.data, buf); return; }
   if (buf[0] !== 0x01) return;
   centerHz = new DataView(ev.data).getUint32(1, true);
   const n = new DataView(ev.data).getUint16(5, true);
@@ -162,7 +186,7 @@ ws.onmessage = (ev) => {
     const v = buf[8+i];
     spec[i] = v / 255 * 80 - 100;
   }
-  freqEl.textContent = fmt(centerHz);
+  freqEl.textContent = fmt(centerHz + offsetHz);
   drawSpectrum();
   drawWater();
   drawBand();
@@ -172,6 +196,11 @@ fetch('/api/status').then(r=>r.json()).then(s=>{
   rateHz = s.rate_hz;
   rateEl.textContent = `дискретизация ${(s.rate_hz/1e6).toFixed(3)} Мвыб/с · полоса ${(s.rate_hz/1e6).toFixed(2)} МГц`;
 });
+
+function sendControl(extra){
+  if (ws.readyState !== 1) return;
+  ws.send(JSON.stringify(Object.assign({cmd:'audio', on:audioOn, mode:mode, offset_hz:offsetHz}, extra||{})));
+}
 
 function tune(hz){
   fetch('/api/tune', {
@@ -183,7 +212,9 @@ function tune(hz){
 water.addEventListener('click', e=>{
   const r = water.getBoundingClientRect();
   const p = (e.clientX - r.left) / r.width;
-  tune(centerHz + (p - 0.5) * rateHz);
+  offsetHz = (p - 0.5) * rateHz;
+  freqEl.textContent = fmt(centerHz + offsetHz);
+  sendControl();
 });
 
 document.getElementById('tuneBtn').addEventListener('click', ()=>{
@@ -268,6 +299,60 @@ band.addEventListener('pointerup', e=>{
   dragBand = false;
   band.releasePointerCapture(e.pointerId);
 });
+
+// ---------- звук ----------
+let actx = null, node = null;
+let ring = new Float32Array(0);
+
+function pushAudio(data, buf){
+  const dv = new DataView(data);
+  const n = dv.getUint16(5, true);
+  const chunk = new Float32Array(n);
+  for (let i=0;i<n;i++){
+    chunk[i] = (dv.getInt16(8 + i*2, true)) / 32768;
+  }
+  // держим не больше четверти секунды: иначе звук уезжает от картинки
+  const merged = new Float32Array(ring.length + n);
+  merged.set(ring, 0);
+  merged.set(chunk, ring.length);
+  ring = merged.length > 12000 ? merged.subarray(merged.length - 12000) : merged;
+}
+
+const audioBtn = document.getElementById('audioBtn');
+const modeSel = document.getElementById('modeSel');
+
+function startAudio(){
+  if (!actx) actx = new AudioContext({ sampleRate: 48000 });
+  if (actx.state === 'suspended') actx.resume();
+  if (node) return;
+  node = actx.createScriptProcessor(2048, 0, 1);
+  node.onaudioprocess = (e)=>{
+    const out = e.outputBuffer.getChannelData(0);
+    if (ring.length >= out.length){
+      out.set(ring.subarray(0, out.length));
+      ring = ring.subarray(out.length);
+    } else {
+      out.fill(0);
+      ring = ring.subarray(0, 0);
+    }
+  };
+  node.connect(actx.destination);
+}
+
+audioBtn.addEventListener('click', ()=>{
+  audioOn = !audioOn;
+  audioBtn.textContent = audioOn ? 'звук вкл' : 'звук выкл';
+  audioBtn.classList.toggle('on', audioOn);
+  if (audioOn) startAudio();
+  sendControl();
+});
+
+modeSel.addEventListener('change', ()=>{
+  mode = modeSel.value;
+  sendControl();
+});
+
+ws.addEventListener('open', ()=> sendControl());
 
 fit();
 drawSpectrum();
