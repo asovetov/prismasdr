@@ -725,6 +725,10 @@ fn spawn_rtl_sdr(
     if gain_db >= 0.0 {
         cmd.arg("-g").arg(format!("{gain_db:.1}"));
     }
+    // Ниже 24 МГц тюнер не тянет: включаем прямую оцифровку, как в документации
+    if center < 24_000_000 {
+        cmd.arg("-D");
+    }
     cmd.stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::inherit());
 

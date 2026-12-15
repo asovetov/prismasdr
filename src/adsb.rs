@@ -293,27 +293,23 @@ impl Demodulator {
 
             let start = base + 8.0 * us;
             let mut bits = [0u8; 14];
-            // Две позиции импульса ближе одного отсчёта: сравниваем
-            // энергию половин бита через интерполяцию.
+            // Бит решается сравнением энергии половин: импульс в начале бита —
+            // единица, в середине — ноль. Поиск максимума срабатывал хуже:
+            // при 2,4 Мвыб/с импульс занимает чуть больше одного отсчёта.
+            let energy = |from: f64, to: f64| -> f32 {
+                let a = from.round().max(0.0) as usize;
+                let b = (to.round() as usize).min(self.mag.len());
+                if b <= a {
+                    return 0.0;
+                }
+                self.mag[a..b].iter().sum::<f32>()
+            };
             for b in 0..112 {
                 let begin = start + b as f64 * us;
-                let lo = begin.round() as usize;
-                let hi = ((begin + us).round() as usize).min(self.mag.len());
-                if hi <= lo {
-                    break;
-                }
-                let mut best = lo;
-                let mut best_val = 0.0f32;
-                for k in lo..hi {
-                    if self.mag[k] > best_val {
-                        best_val = self.mag[k];
-                        best = k;
-                    }
-                }
-                // импульс в начале бита — единица, в середине — ноль
-                let d_one = (best as f64 - begin).abs();
-                let d_zero = (best as f64 - (begin + 0.5 * us)).abs();
-                if d_one <= d_zero {
+                let mid = begin + 0.5 * us;
+                let s1 = energy(begin, mid);
+                let s2 = energy(mid, begin + us);
+                if s1 > s2 {
                     bits[b / 8] |= 0x80 >> (b % 8);
                 }
             }
@@ -323,7 +319,9 @@ impl Demodulator {
             if df != 17 && df != 18 {
                 continue;
             }
-            if !checksum_ok(&bits) {
+            // Одиночную ошибку исправляем: на слабом сигнале это разница
+            // между пустой и заполненной таблицей бортов
+            if !checksum_ok(&bits) && !fix_single_bit(&mut bits) {
                 continue;
             }
             self.crc_ok += 1;
@@ -374,6 +372,19 @@ fn mag_at(mag: &[f32], pos: f64) -> f32 {
 }
 
 /// Проверка чётности по полиному CRC-24 Mode S.
+/// Перебор одного испорченного бита: если после правки чётность сходится,
+/// кадр принимаем. Больше одной ошибки не трогаем, иначе начнём выдумывать.
+fn fix_single_bit(bits: &mut [u8; 14]) -> bool {
+    for b in 0..112 {
+        bits[b / 8] ^= 0x80 >> (b % 8);
+        if checksum_ok(bits) {
+            return true;
+        }
+        bits[b / 8] ^= 0x80 >> (b % 8);
+    }
+    false
+}
+
 fn checksum_ok(bits: &[u8; 14]) -> bool {
     let mut crc: u32 = 0;
     for (i, byte) in bits.iter().enumerate() {
@@ -559,11 +570,15 @@ mod tests {
             eprintln!("живой записи нет, тест пропущен");
             return;
         };
+        let rate = std::env::var("PRISMA_RATE")
+            .ok()
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(2_400_000.0);
         let mut demod = Demodulator::new();
         let mut out = Vec::new();
         let mut fix = None;
         for piece in data.chunks(262_144) {
-            demod.process(piece, 2_400_000.0, &mut out, &mut fix);
+            demod.process(piece, rate, &mut out, &mut fix);
         }
         eprintln!(
             "живая запись: преамбул {}, чётность {}, сообщений {}",
