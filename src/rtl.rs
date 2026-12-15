@@ -139,7 +139,7 @@ impl Device {
                 rtlsdr_set_sample_rate(self.raw, rate_hz);
             }
             rtlsdr_set_freq_correction(self.raw, ppm);
-            let direct: u8 = if center_hz < 500_000 { 2 } else { 0 };
+            let direct: u8 = if center_hz < 24_000_000 { 2 } else { 0 };
             rtlsdr_set_direct_sampling(self.raw, direct as i32);
             self.direct.store(direct, std::sync::atomic::Ordering::SeqCst);
             rtlsdr_set_center_freq(self.raw, center_hz);
@@ -168,39 +168,14 @@ impl Device {
         }
         // Ниже 24 МГц тюнер не работает: включаем прямую оцифровку по Q,
         // иначе прибор получает невозможную настройку и уходит с шины.
-        use std::sync::atomic::Ordering;
-        // У Blog V4 КВ идёт через свой преобразователь, и лишние
-        // переключения режима этот клон не переживает.
-        let direct: u8 = if hz < 500_000 { 2 } else { 0 };
-        let prev = self.direct.swap(direct, Ordering::SeqCst);
+        let direct = if hz < 24_000_000 { 2 } else { 0 };
+        unsafe { rtlsdr_set_direct_sampling(self.raw, direct) };
 
-        unsafe {
-            if prev != direct {
-                rtlsdr_set_direct_sampling(self.raw, direct as i32);
-            }
-            // После смены ставки R828D пересчитывает делители: без этого
-            // ФАПЧ не захватывает и чип залипает.
-            let rate = rtlsdr_get_sample_rate(self.raw);
-            if rate > 0 {
-                rtlsdr_set_sample_rate(self.raw, rate);
-            }
-            // reset_buffer здесь не нужен: его делает сам librtlsdr при запуске
-            // потока, а лишний сброс перед настройкой мешает записям в тюнер
-
-            let mut rc = -1;
-            for attempt in 0..3 {
-                rc = rtlsdr_set_center_freq(self.raw, hz);
-                if rc == 0 {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(100 + attempt * 150));
-                rtlsdr_set_sample_rate(self.raw, rtlsdr_get_sample_rate(self.raw));
-            }
-            if rc != 0 {
-                return Err(format!("тюнер не принял {:.3} МГц", hz as f64 / 1e6));
-            }
-            Ok(rtlsdr_get_center_freq(self.raw))
+        let rc = unsafe { rtlsdr_set_center_freq(self.raw, hz) };
+        if rc != 0 {
+            return Err(format!("тюнер не принял {:.3} МГц", hz as f64 / 1e6));
         }
+        Ok(unsafe { rtlsdr_get_center_freq(self.raw) })
     }
 
     /// Границы настройки, Гц. Отправлять частоту вне их нельзя: тюнер

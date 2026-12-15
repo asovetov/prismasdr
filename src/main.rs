@@ -698,6 +698,80 @@ async fn ws_loop(mut socket: WebSocket, app: App) {
     }
 }
 
+/// Запуск rtl_sdr отдельной программой и чтение потока с её выхода.
+///
+/// Так делает OpenWebRX+: драйвер живёт в своём процессе. Перестройка —
+/// перезапуск процесса, поэтому зависшее состояние тюнера не переезжает.
+fn spawn_rtl_sdr(
+    index: u32,
+    center: u32,
+    rate: u32,
+    gain_db: f64,
+    ppm: i32,
+) -> Result<(std::process::Child, std::sync::mpsc::Receiver<Vec<u8>>), String> {
+    use std::io::Read;
+
+    let mut cmd = std::process::Command::new("rtl_sdr");
+    cmd.arg("-d")
+        .arg(index.to_string())
+        .arg("-f")
+        .arg(center.to_string())
+        .arg("-s")
+        .arg(rate.to_string())
+        .arg("-p")
+        .arg(ppm.to_string())
+        .arg("-b")
+        .arg("65536")
+        .arg("-");
+    if gain_db >= 0.0 {
+        cmd.arg("-g").arg(format!("{gain_db:.1}"));
+    }
+    cmd.stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::inherit());
+
+    let mut child = cmd.spawn().map_err(|e| format!("rtl_sdr не запустился: {e}"))?;
+    let mut out = child.stdout.take().ok_or("у rtl_sdr нет выхода")?;
+
+    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        let mut buf = vec![0u8; 65_536];
+        loop {
+            match out.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if tx.send(buf[..n].to_vec()).is_err() {
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+    });
+
+    // Первый кусок данных ждём здесь же: без него запуск не считается удачным,
+    // иначе интерфейс показывает частоту, которой на деле нет.
+    match rx.recv_timeout(std::time::Duration::from_secs(4)) {
+        Ok(first) => {
+            let (tx2, rx2) = std::sync::mpsc::channel::<Vec<u8>>();
+            let _ = tx2.send(first);
+            let relay = std::thread::spawn(move || {
+                for chunk in rx {
+                    if tx2.send(chunk).is_err() {
+                        break;
+                    }
+                }
+            });
+            let _ = relay;
+            Ok((child, rx2))
+        }
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            Err("rtl_sdr не отдал отсчёты: прибор не отвечает".to_string())
+        }
+    }
+}
+
 /// Поток одного приёмника: держит прибор, переживает обрывы, поднимается снова.
 #[allow(clippy::too_many_arguments)]
 fn run_receiver(
@@ -816,54 +890,37 @@ fn run_hardware(
         let _ = ctx.tx.send(data.to_vec());
     }
 
-    let dev = Arc::new(rtl::Device::open(info.index).map_err(|e| anyhow::anyhow!(e))?);
-    // если устройство переоткрываем после зависания тюнера, ставим ту частоту,
-    // которую просили, а не старую из настроек
+    // Источник — отдельный процесс rtl_sdr, как у OpenWebRX+. Драйвер
+    // инициализируется заново на каждый запуск, поэтому зависшее состояние
+    // тюнера не переезжает из настройки в настройку.
     let want = status.wanted_hz.load(Ordering::Relaxed);
-    let center = if want > 0 {
+    let mut center = if want > 0 {
         want
     } else if cfg.center_hz > 0 {
         cfg.center_hz
     } else {
         14_074_000
     };
-    let (got_center, got_rate) = dev
-        .configure(center, rate.max(cfg.rate_hz), cfg.ppm)
-        .map_err(|e| anyhow::anyhow!(e))?;
-    dev.set_gain(cfg.gain_db);
-    if cfg.bias_tee {
-        dev.set_bias_tee(true);
-        info!("приёмник #{id}: питание антенны включено");
-    }
+    let mut gain = cfg.gain_db;
 
-    let (fmin, fmax) = dev.freq_range();
-    status.freq_min.store(fmin, Ordering::Relaxed);
-    status.freq_max.store(fmax, Ordering::Relaxed);
-    status.center_hz.store(got_center, Ordering::Relaxed);
-    status.rate_hz.store(got_rate, Ordering::Relaxed);
+    let mut child: Option<std::process::Child> = None;
+    let mut rx: std::sync::mpsc::Receiver<Vec<u8>> = {
+        let (c, r) = spawn_rtl_sdr(info.index, center, rate.max(cfg.rate_hz), gain, cfg.ppm)
+            .map_err(|e| anyhow::anyhow!(e))?;
+        child = Some(c);
+        r
+    };
+
+    status.freq_min.store(500_000, Ordering::Relaxed);
+    status.freq_max.store(1_766_000_000, Ordering::Relaxed);
+    status.center_hz.store(center, Ordering::Relaxed);
+    status.rate_hz.store(rate.max(cfg.rate_hz), Ordering::Relaxed);
     status.alive.store(true, Ordering::Relaxed);
     *status.device.lock().unwrap() = format!("{} {}", info.name, info.serial).trim().to_string();
-    info!("приёмник #{id}: центр {got_center} Гц, дискретизация {got_rate} Гц");
-
-    // Поток можно перезапустить: при зуме меняется частота дискретизации,
-    // а её нельзя менять на ходу — только остановить, настроить и начать снова.
-    let start_stream = |device: Arc<rtl::Device>| -> std::sync::mpsc::Receiver<Vec<u8>> {
-        let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
-        // Буфер примерно на 50 мс звука: при 250 кГц прежние 256 КБ — это
-        // целая секунда на буфер, из-за чего поток захлёбывался и отваливался.
-        let cur_rate = status.rate_hz.load(Ordering::Relaxed).max(250_000);
-        let read_bytes = ((cur_rate as u64 / 20).max(16_384).min(262_144)) as u32;
-        std::thread::spawn(move || {
-            let ctx = Box::into_raw(Box::new(Ctx { tx }));
-            let result = device.stream(ctx as *mut std::ffi::c_void, on_data, read_bytes, 15);
-            unsafe { drop(Box::from_raw(ctx)) };
-            if let Err(e) = result {
-                warn!("поток: {e}");
-            }
-        });
-        rx
-    };
-    let mut rx = start_stream(dev.clone());
+    info!(
+        "приёмник #{id}: центр {center} Гц, дискретизация {} Гц, источник rtl_sdr",
+        rate.max(cfg.rate_hz)
+    );
 
     let mut spectrum = dsp::Spectrum::new(FFT_BINS);
     let mut demod = adsb::Demodulator::new();
@@ -891,83 +948,73 @@ fn run_hardware(
             }
         }
         if last_apply.elapsed() >= std::time::Duration::from_millis(250) {
+            let mut restart = false;
             if let Some(db) = pending_gain.take() {
-                dev.set_gain(db);
-                last_apply = std::time::Instant::now();
+                gain = db;
+                restart = true;
             }
             if let Some(hz) = pending_rate.take() {
-                let center_now = status.center_hz.load(Ordering::Relaxed);
-                let near_adsb = (center_now as i64 - 1_090_000_000).abs() < 1_500_000;
-                if near_adsb && hz < 2_000_000 {
-                    warn!(
-                        "рядом 1090 МГц: полосу не сужаю ниже 2 Мвыб/с, иначе ADS-B не разобрать"
-                    );
-                    last_apply = std::time::Instant::now();
-                    continue;
-                }
-                // Проверено на свистке: между 900 и 300 кГц драйвер ничего не берёт.
-                const OK_RATES: [u32; 9] = [
-                    2_400_000, 2_048_000, 1_920_000, 1_536_000, 1_200_000, 1_024_000, 900_001,
-                    300_000, 250_000,
-                ];
-                let hz = OK_RATES
-                    .iter()
-                    .copied()
-                    .min_by_key(|r| (*r as i64 - hz as i64).abs())
-                    .unwrap_or(2_400_000);
-                info!("приёмник #{id}: меняю дискретизацию на {hz} Гц");
-                dev.stop();
-                // Ждём, пока старый поток реально завершится: без этого
-                // второй запуск роняет процесс на мьютексе libusb.
-                if !dev.wait_stopped(std::time::Duration::from_secs(3)) {
-                    warn!("старый поток не встал за 3 с — дискретизацию не меняю");
-                    last_apply = std::time::Instant::now();
-                    continue;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(50));
-                let center_now = status.center_hz.load(Ordering::Relaxed);
-                match dev.configure(center_now, hz, cfg.ppm) {
-                    Ok((c, r)) => {
-                        status.rate_hz.store(r, Ordering::Relaxed);
-                        status.center_hz.store(c, Ordering::Relaxed);
-                        rx = start_stream(dev.clone());
-                        spectrum = dsp::Spectrum::new(FFT_BINS);
-                        info!("приёмник #{id}: дискретизация {r} Гц");
-                    }
-                    Err(e) => warn!("не сменил дискретизацию: {e}"),
-                }
-                last_apply = std::time::Instant::now();
+                status.rate_hz.store(hz, Ordering::Relaxed);
+                restart = true;
             }
             if let Some(hz) = pending_center.take() {
-                status.wanted_hz.store(hz, Ordering::Relaxed);
-                // Только на остановленном потоке: команды тюнеру по I2C
-                // конфликтуют с чтением USB, и чип перестаёт отвечать.
-                dev.stop();
-                if !dev.wait_stopped(std::time::Duration::from_secs(3)) {
-                    warn!("поток не встал за 3 с, перестройку пропускаю");
-                    last_apply = std::time::Instant::now();
-                    continue;
+                // Частота вне диапазона прибора — отказываем сразу
+                let (fmin, fmax) = (
+                    status.freq_min.load(Ordering::Relaxed),
+                    status.freq_max.load(Ordering::Relaxed),
+                );
+                if hz < fmin || hz > fmax {
+                    *status.last_error.lock().unwrap() = format!(
+                        "частота {:.3} МГц вне диапазона {:.0}–{:.0} МГц",
+                        hz as f64 / 1e6,
+                        fmin as f64 / 1e6,
+                        fmax as f64 / 1e6
+                    );
+                } else {
+                    center = hz;
+                    status.wanted_hz.store(hz, Ordering::Relaxed);
+                    restart = true;
                 }
-                // чипу нужно время остыть после остановки потока: без паузы
-                // первые записи по I2C отваливаются
-                std::thread::sleep(std::time::Duration::from_millis(150));
+            }
 
-                match dev.set_center(hz) {
-                    Ok(got) => {
-                        status.center_hz.store(got, Ordering::Relaxed);
-                        status.wanted_hz.store(0, Ordering::Relaxed);
-                        info!("приёмник #{id}: {got} Гц");
+            if restart {
+                // Перестройка — новый процесс: чип инициализируется с нуля.
+                // Останавливаем мягко: на SIGKILL rtl_sdr не успевает отпустить
+                // интерфейс USB, и следующий запуск не может его забрать.
+                if let Some(mut c) = child.take() {
+                    let pid = c.id() as i32;
+                    unsafe { libc::kill(pid, libc::SIGTERM) };
+                    let mut freed = false;
+                    for _ in 0..20 {
+                        if let Ok(Some(_)) = c.try_wait() {
+                            freed = true;
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(50));
                     }
-                    Err(reason) => {
-                        // Повтор на живом потоке бесполезен, помогает только
-                        // переоткрытие. Частота сохранена в wanted_hz.
-                        *status.last_error.lock().unwrap() = reason.clone();
-                        warn!("перестройка отклонена: {reason}");
-                        break Err(anyhow::anyhow!("переоткрываю тюнер: {reason}"));
+                    if !freed {
+                        let _ = c.kill();
+                    }
+                    let _ = c.wait();
+                }
+                // порт должен освободиться до следующего запуска
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                let cur_rate = status.rate_hz.load(Ordering::Relaxed);
+                match spawn_rtl_sdr(info.index, center, cur_rate, gain, cfg.ppm) {
+                    Ok((c, r)) => {
+                        child = Some(c);
+                        rx = r;
+                        status.center_hz.store(center, Ordering::Relaxed);
+                        status.wanted_hz.store(0, Ordering::Relaxed);
+                        *status.last_error.lock().unwrap() = String::new();
+                        last_data = std::time::Instant::now();
+                        info!("приёмник #{id}: {center} Гц, ставка {cur_rate}");
+                    }
+                    Err(e) => {
+                        *status.last_error.lock().unwrap() = e.clone();
+                        warn!("перестройка не удалась: {e}");
                     }
                 }
-                rx = start_stream(dev.clone());
-                last_data = std::time::Instant::now();
                 last_apply = std::time::Instant::now();
             }
         }
@@ -1070,7 +1117,10 @@ fn run_hardware(
         }
     };
 
-    dev.stop();
+    if let Some(mut c) = child.take() {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
     outcome
 }
 
