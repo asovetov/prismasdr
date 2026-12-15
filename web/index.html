@@ -64,7 +64,7 @@
     <button id="audioBtn">звук выкл</button>
     <select id="modeSel">
       <option>USB</option><option>LSB</option><option>AM</option>
-      <option>NFM</option><option>CW</option>
+      <option>NFM</option><option>WFM</option><option>CW</option>
     </select>
     <span>усиление</span>
     <input id="gain" type="range" min="0" max="40" value="0" step="0.1">
@@ -222,12 +222,22 @@ document.getElementById('tuneBtn').addEventListener('click', ()=>{
   if (!isNaN(khz)) tune(khz * 1000);
 });
 
-gainEl.addEventListener('input', ()=>{
+let gainTimer = null;
+function applyGain(){
   const g = parseFloat(gainEl.value);
   gainVal.textContent = g > 0 ? `${g.toFixed(1)} дБ` : 'авто';
   fetch('/api/tune', {method:'POST', headers:{'content-type':'application/json'},
     body: JSON.stringify({gain_db: g > 0 ? g : -1})});
+}
+gainEl.addEventListener('input', ()=>{
+  // при движении только показываем, а на прибор отправляем с задержкой:
+  // иначе на каждое движение уходит запись в регистры тюнера
+  const g = parseFloat(gainEl.value);
+  gainVal.textContent = g > 0 ? `${g.toFixed(1)} дБ` : 'авто';
+  clearTimeout(gainTimer);
+  gainTimer = setTimeout(applyGain, 150);
 });
+gainEl.addEventListener('change', ()=>{ clearTimeout(gainTimer); applyGain(); });
 
 // ---------- полоса всего диапазона ----------
 // RTL-SDR: 24 МГц … 1766 МГц. Пока диапазон зашит; дальше его будет отдавать драйвер.
@@ -325,7 +335,14 @@ function startAudio(){
   if (!actx) actx = new AudioContext({ sampleRate: 48000 });
   if (actx.state === 'suspended') actx.resume();
   if (node) return;
-  node = actx.createScriptProcessor(2048, 0, 1);
+  // Тишина на входе нужна, чтобы браузер вообще звал обработчик:
+  // без источника граф не тянет узел и onaudioprocess не срабатывает.
+  const silence = actx.createBufferSource();
+  silence.buffer = actx.createBuffer(1, 4800, actx.sampleRate);
+  silence.loop = true;
+  silence.start();
+  node = actx.createScriptProcessor(2048, 1, 1);
+  silence.connect(node);
   node.onaudioprocess = (e)=>{
     const out = e.outputBuffer.getChannelData(0);
     if (ring.length >= out.length){

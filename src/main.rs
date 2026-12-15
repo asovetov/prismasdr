@@ -24,6 +24,10 @@ use tracing::{info, warn};
 const FFT_BINS: usize = 2048;
 const READ_BYTES: usize = FFT_BINS * 2 * 4; // четыре набора IQ на кадр
 
+/// Ступени частоты дискретизации от быстрой к осторожной. Экземпляры свистков
+/// держат верхнюю по-разному: если поток рвётся, пробуем следующую.
+const RATE_LADDER: [u32; 3] = [2_400_000, 1_920_000, 1_536_000];
+
 #[derive(Clone)]
 struct App {
     frames: broadcast::Sender<Arc<Vec<u8>>>,
@@ -90,18 +94,41 @@ async fn main() -> anyhow::Result<()> {
     };
 
     // Приёмник живёт в своём потоке: чтение синхронное, так проще и предсказуемее.
+    // Свисток может отвалиться от шины — поток это переживает и подхватывает его снова.
     {
         let status = status.clone();
         let frames = frames.clone();
         let iq = iq.clone();
-        let first = devices.first().cloned();
         std::thread::spawn(move || {
-            let result = match first {
-                Some(info) if !demo => run_receiver(info, status, frames, iq, cmd_rx),
-                _ => run_demo(status, frames, iq, cmd_rx),
-            };
-            if let Err(e) = result {
-                warn!("приём остановлен: {e}");
+            let mut cmd_rx = cmd_rx;
+            let mut step = 0usize;
+            loop {
+                let devices = rtl::devices();
+                let rate = RATE_LADDER[step % RATE_LADDER.len()];
+                let result = match devices.first().cloned() {
+                    Some(info) if !demo => run_receiver(
+                        info,
+                        status.clone(),
+                        frames.clone(),
+                        iq.clone(),
+                        &mut cmd_rx,
+                        rate,
+                    ),
+                    _ => run_demo(status.clone(), frames.clone(), iq.clone(), &mut cmd_rx),
+                };
+                match result {
+                    Ok(()) => {}
+                    Err(e) => {
+                        warn!("приём остановлен: {e}");
+                        step += 1;
+                        warn!("следующая ступень: {} Гц", RATE_LADDER[step % RATE_LADDER.len()]);
+                    }
+                }
+                if rtl::devices().is_empty() {
+                    *status.device.lock().unwrap() = "приёмник отключён, ждём".to_string();
+                    warn!("свистка на шине нет, проверяю снова");
+                }
+                std::thread::sleep(std::time::Duration::from_secs(3));
             }
         });
     }
@@ -230,7 +257,7 @@ fn run_demo(
     status: Arc<Status>,
     frames: broadcast::Sender<Arc<Vec<u8>>>,
     iq: broadcast::Sender<Arc<Vec<u8>>>,
-    mut cmd_rx: mpsc::UnboundedReceiver<Cmd>,
+    cmd_rx: &mut mpsc::UnboundedReceiver<Cmd>,
 ) -> anyhow::Result<()> {
     let rate: u32 = 2_400_000;
     status.rate_hz.store(rate, Ordering::Relaxed);
@@ -274,6 +301,12 @@ fn run_demo(
         let _ = frames.send(frame);
         let _ = iq.send(Arc::new(buf.clone()));
         std::thread::sleep(std::time::Duration::from_millis(60));
+
+        // как только свисток воткнули, уступаем ему место
+        if t % 32 == 0 && !rtl::devices().is_empty() {
+            info!("появился свисток, переключаюсь на него");
+            return Ok(());
+        }
     }
 }
 
@@ -282,54 +315,97 @@ fn run_receiver(
     status: Arc<Status>,
     frames: broadcast::Sender<Arc<Vec<u8>>>,
     iq: broadcast::Sender<Arc<Vec<u8>>>,
-    mut cmd_rx: mpsc::UnboundedReceiver<Cmd>,
+    cmd_rx: &mut mpsc::UnboundedReceiver<Cmd>,
+    rate: u32,
 ) -> anyhow::Result<()> {
-    let dev = rtl::Device::open(info.index).map_err(|e| anyhow::anyhow!(e))?;
+    use std::sync::mpsc::{RecvTimeoutError, Sender};
+
+    struct Ctx {
+        tx: Sender<Vec<u8>>,
+    }
+
+    extern "C" fn on_data(buf: *mut u8, len: u32, ctx: *mut std::ffi::c_void) {
+        if buf.is_null() || len == 0 {
+            return;
+        }
+        let ctx = unsafe { &*(ctx as *const Ctx) };
+        let data = unsafe { std::slice::from_raw_parts(buf, len as usize) };
+        let _ = ctx.tx.send(data.to_vec());
+    }
+
+    let dev = std::sync::Arc::new(rtl::Device::open(info.index).map_err(|e| anyhow::anyhow!(e))?);
 
     let center = 14_074_000;
     let (got_center, got_rate) = dev
-        .configure(center, 2_400_000, 0)
+        .configure(center, rate, 0)
         .map_err(|e| anyhow::anyhow!(e))?;
-    dev.set_gain(-1.0); // автоусиление на старте
+    dev.set_gain(-1.0);
 
     status.center_hz.store(got_center, Ordering::Relaxed);
     status.rate_hz.store(got_rate, Ordering::Relaxed);
     *status.device.lock().unwrap() = format!("{} {}", info.name, info.serial).trim().to_string();
-
     info!("приём: центр {got_center} Гц, дискретизация {got_rate} Гц");
 
-    let mut spectrum = dsp::Spectrum::new(FFT_BINS);
-    let mut buf = vec![0u8; READ_BYTES];
+    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    {
+        let dev = dev.clone();
+        std::thread::spawn(move || {
+            let ctx = Box::into_raw(Box::new(Ctx { tx }));
+            let result = dev.stream(ctx as *mut std::ffi::c_void, on_data);
+            // освобождаем контекст только после остановки потока
+            unsafe { drop(Box::from_raw(ctx)) };
+            if let Err(e) = result {
+                warn!("поток прерван: {e}");
+            }
+        });
+    }
 
-    loop {
+    let mut spectrum = dsp::Spectrum::new(FFT_BINS);
+    let mut last_apply = std::time::Instant::now() - std::time::Duration::from_secs(1);
+    let mut pending_center: Option<u32> = None;
+    let mut pending_gain: Option<f64> = None;
+
+    let outcome = loop {
+        // Команды копим и применяем не чаще четырёх раз в секунду: ползунок
+        // шлёт событие на каждое движение, а записи в тюнер посреди потока
+        // нужно прореживать.
         while let Ok(cmd) = cmd_rx.try_recv() {
             match cmd {
-                Cmd::Center(hz) => {
-                    let got = dev.set_center(hz);
-                    status.center_hz.store(got, Ordering::Relaxed);
-                    info!("перестройка на {got} Гц");
-                }
-                Cmd::Gain(db) => dev.set_gain(db),
+                Cmd::Center(hz) => pending_center = Some(hz),
+                Cmd::Gain(db) => pending_gain = Some(db),
+            }
+        }
+        if last_apply.elapsed() >= std::time::Duration::from_millis(250) {
+            if let Some(db) = pending_gain.take() {
+                dev.set_gain(db);
+                last_apply = std::time::Instant::now();
+            }
+            if let Some(hz) = pending_center.take() {
+                let got = dev.set_center(hz);
+                status.center_hz.store(got, Ordering::Relaxed);
+                info!("перестройка на {got} Гц");
+                last_apply = std::time::Instant::now();
             }
         }
 
-        let got = match dev.read(&mut buf) {
-            Ok(n) if n >= FFT_BINS * 2 => n,
-            Ok(_) => continue,
-            Err(e) => {
-                warn!("чтение: {e}");
-                break;
+        match rx.recv_timeout(std::time::Duration::from_millis(100)) {
+            Ok(chunk) => {
+                if chunk.len() < FFT_BINS * 2 {
+                    continue;
+                }
+                let bins = spectrum.compute(&chunk);
+                let frame = Arc::new(dsp::pack_frame(
+                    status.center_hz.load(Ordering::Relaxed),
+                    bins,
+                ));
+                let _ = frames.send(frame);
+                let _ = iq.send(Arc::new(chunk));
             }
-        };
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => break Err(anyhow::anyhow!("поток прерван")),
+        }
+    };
 
-        let bins = spectrum.compute(&buf[..got]);
-        let frame = Arc::new(dsp::pack_frame(
-            status.center_hz.load(Ordering::Relaxed),
-            bins,
-        ));
-        let _ = frames.send(frame);
-        let _ = iq.send(Arc::new(buf[..got].to_vec()));
-    }
-
-    Ok(())
+    dev.stop();
+    outcome
 }

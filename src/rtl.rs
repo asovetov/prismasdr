@@ -27,11 +27,20 @@ extern "C" {
     fn rtlsdr_get_sample_rate(dev: *mut RtlsdrDev) -> u32;
 
     fn rtlsdr_set_tuner_gain_mode(dev: *mut RtlsdrDev, manual: c_int) -> c_int;
+    fn rtlsdr_get_tuner_gains(dev: *mut RtlsdrDev, gains: *mut c_int) -> c_int;
     fn rtlsdr_set_tuner_gain(dev: *mut RtlsdrDev, gain: c_int) -> c_int;
     fn rtlsdr_set_agc_mode(dev: *mut RtlsdrDev, on: c_int) -> c_int;
     fn rtlsdr_set_freq_correction(dev: *mut RtlsdrDev, ppm: c_int) -> c_int;
 
     fn rtlsdr_reset_buffer(dev: *mut RtlsdrDev) -> c_int;
+    fn rtlsdr_read_async(
+        dev: *mut RtlsdrDev,
+        cb: Option<ReadCallback>,
+        ctx: *mut c_void,
+        buf_num: u32,
+        buf_len: u32,
+    ) -> c_int;
+    fn rtlsdr_cancel_async(dev: *mut RtlsdrDev) -> c_int;
     fn rtlsdr_read_sync(
         dev: *mut RtlsdrDev,
         buf: *mut c_void,
@@ -39,6 +48,9 @@ extern "C" {
         n_read: *mut c_int,
     ) -> c_int;
 }
+
+/// Колбэк потока: librtlsdr зовёт его из своего потока на каждый буфер.
+pub type ReadCallback = extern "C" fn(buf: *mut u8, len: u32, ctx: *mut c_void);
 
 /// Найденный приёмник.
 #[derive(Debug, Clone)]
@@ -94,6 +106,9 @@ pub struct Device {
 }
 
 unsafe impl Send for Device {}
+// Управляющие запросы (частота, усиление) идут по отдельному каналу USB и
+// штатно выполняются во время потока — так работают все программы для RTL-SDR.
+unsafe impl Sync for Device {}
 
 impl Device {
     pub fn open(index: u32) -> Result<Self, String> {
@@ -131,34 +146,61 @@ impl Device {
         }
     }
 
+    /// Допустимые ступени усиления в десятых долях дБ.
+    pub fn gains(&self) -> Vec<i32> {
+        let count = unsafe { rtlsdr_get_tuner_gains(self.raw, std::ptr::null_mut()) };
+        if count <= 0 {
+            return Vec::new();
+        }
+        let mut buf = vec![0 as c_int; count as usize];
+        let got = unsafe { rtlsdr_get_tuner_gains(self.raw, buf.as_mut_ptr()) };
+        if got <= 0 {
+            return Vec::new();
+        }
+        buf.truncate(got as usize);
+        buf
+    }
+
+    /// Усиление ставится только ступенью из списка: произвольное значение
+    /// тюнер отвергает, и на шину уходит мусорный обмен.
     pub fn set_gain(&self, gain_db: f64) {
         unsafe {
             if gain_db < 0.0 {
                 rtlsdr_set_tuner_gain_mode(self.raw, 0);
                 rtlsdr_set_agc_mode(self.raw, 1);
-            } else {
-                rtlsdr_set_tuner_gain_mode(self.raw, 1);
-                rtlsdr_set_tuner_gain(self.raw, (gain_db * 10.0) as c_int);
-                rtlsdr_set_agc_mode(self.raw, 0);
+                return;
             }
+            let steps = self.gains();
+            let want = (gain_db * 10.0) as i32;
+            let nearest = steps
+                .iter()
+                .copied()
+                .min_by_key(|g| (g - want).abs())
+                .unwrap_or(want);
+            rtlsdr_set_tuner_gain_mode(self.raw, 1);
+            if rtlsdr_set_tuner_gain(self.raw, nearest) != 0 {
+                rtlsdr_set_tuner_gain_mode(self.raw, 0);
+            }
+            rtlsdr_set_agc_mode(self.raw, 0);
         }
     }
 
-    /// Одно синхронное чтение. Возвращает число прочитанных байт (I/Q по байту).
-    pub fn read(&self, buf: &mut [u8]) -> Result<usize, String> {
-        let mut got: c_int = 0;
-        let rc = unsafe {
-            rtlsdr_read_sync(
-                self.raw,
-                buf.as_mut_ptr() as *mut c_void,
-                buf.len() as c_int,
-                &mut got,
-            )
-        };
+    /// Поток в асинхронном режиме: librtlsdr сам держит буферы и зовёт колбэк.
+    /// Синхронное чтение здесь не годится — оно выедает буфер прибора, и
+    /// дешёвые клоны на этом срываются с шины.
+    /// Функция не возвращается, пока поток не отменят.
+    pub fn stream(&self, ctx: *mut c_void, cb: ReadCallback) -> Result<(), String> {
+        let rc = unsafe { rtlsdr_read_async(self.raw, Some(cb), ctx, 15, 16 * 32 * 512) };
         if rc != 0 {
-            return Err(format!("rtlsdr_read_sync → {rc}"));
+            return Err(format!("rtlsdr_read_async → {rc}"));
         }
-        Ok(got.max(0) as usize)
+        Ok(())
+    }
+
+    pub fn stop(&self) {
+        unsafe {
+            rtlsdr_cancel_async(self.raw);
+        }
     }
 }
 
