@@ -40,7 +40,31 @@ struct App {
 struct Status {
     center_hz: AtomicU32,
     rate_hz: AtomicU32,
+    freq_min: AtomicU32,
+    freq_max: AtomicU32,
     device: Mutex<String>,
+}
+
+impl Status {
+    /// Проверка до железа: невозможную частоту в тюнер не отправляем.
+    fn check_freq(&self, hz: u32) -> Result<(), String> {
+        let (min, max) = (
+            self.freq_min.load(Ordering::Relaxed),
+            self.freq_max.load(Ordering::Relaxed),
+        );
+        if min == 0 || max == 0 {
+            return Ok(());
+        }
+        if hz < min || hz > max {
+            return Err(format!(
+                "{:.3} МГц вне диапазона приёмника — он принимает {:.0}…{:.0} МГц",
+                hz as f64 / 1e6,
+                min as f64 / 1e6,
+                max as f64 / 1e6
+            ));
+        }
+        Ok(())
+    }
 }
 
 enum Cmd {
@@ -53,6 +77,8 @@ struct StatusOut {
     device: String,
     center_hz: u32,
     rate_hz: u32,
+    freq_min: u32,
+    freq_max: u32,
     bins: usize,
 }
 
@@ -73,7 +99,7 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let devices = rtl::devices();
-    let demo = std::env::var("PRISMA_DEMO").is_ok() || devices.is_empty();
+    let demo = std::env::var("PRISMA_DEMO").is_ok();
     if devices.is_empty() {
         warn!("свистков не найдено — запускаю демо-источник, чтобы проверить цепочку");
     }
@@ -152,12 +178,17 @@ async fn api_status(State(app): State<App>) -> impl IntoResponse {
         device: app.status.device.lock().unwrap().clone(),
         center_hz: app.status.center_hz.load(Ordering::Relaxed),
         rate_hz: app.status.rate_hz.load(Ordering::Relaxed),
+        freq_min: app.status.freq_min.load(Ordering::Relaxed),
+        freq_max: app.status.freq_max.load(Ordering::Relaxed),
         bins: FFT_BINS,
     })
 }
 
 async fn api_tune(State(app): State<App>, Json(req): Json<TuneIn>) -> impl IntoResponse {
     if let Some(hz) = req.center_hz {
+        if let Err(reason) = app.status.check_freq(hz) {
+            return Json(serde_json::json!({ "ok": false, "reason": reason }));
+        }
         let _ = app.cmd.send(Cmd::Center(hz));
     }
     if let Some(g) = req.gain_db {
@@ -240,7 +271,14 @@ async fn ws_loop(mut socket: WebSocket, app: App) {
                         }
                         Some("tune") => {
                             if let Some(hz) = v.get("center_hz").and_then(|h| h.as_u64()) {
-                                let _ = app.cmd.send(Cmd::Center(hz as u32));
+                                let hz = hz as u32;
+                                match app.status.check_freq(hz) {
+                                    Ok(()) => { let _ = app.cmd.send(Cmd::Center(hz)); }
+                                    Err(reason) => {
+                                        let msg = serde_json::json!({"cmd": "error", "reason": reason});
+                                        let _ = socket.send(Message::Text(msg.to_string().into())).await;
+                                    }
+                                }
                             }
                         }
                         _ => {}
@@ -269,6 +307,7 @@ fn run_demo(
     let mut buf = vec![0u8; READ_BYTES];
     let mut phase = 0.0f32;
     let mut t: u64 = 0;
+    let mut rounds: u64 = 0;
 
     loop {
         while let Ok(cmd) = cmd_rx.try_recv() {
@@ -303,7 +342,8 @@ fn run_demo(
         std::thread::sleep(std::time::Duration::from_millis(60));
 
         // как только свисток воткнули, уступаем ему место
-        if t % 32 == 0 && !rtl::devices().is_empty() {
+        rounds += 1;
+        if rounds % 16 == 0 && !rtl::devices().is_empty() {
             info!("появился свисток, переключаюсь на него");
             return Ok(());
         }
@@ -341,6 +381,9 @@ fn run_receiver(
         .map_err(|e| anyhow::anyhow!(e))?;
     dev.set_gain(-1.0);
 
+    let (fmin, fmax) = dev.freq_range();
+    status.freq_min.store(fmin, Ordering::Relaxed);
+    status.freq_max.store(fmax, Ordering::Relaxed);
     status.center_hz.store(got_center, Ordering::Relaxed);
     status.rate_hz.store(got_rate, Ordering::Relaxed);
     *status.device.lock().unwrap() = format!("{} {}", info.name, info.serial).trim().to_string();
@@ -381,9 +424,13 @@ fn run_receiver(
                 last_apply = std::time::Instant::now();
             }
             if let Some(hz) = pending_center.take() {
-                let got = dev.set_center(hz);
-                status.center_hz.store(got, Ordering::Relaxed);
-                info!("перестройка на {got} Гц");
+                match dev.set_center(hz) {
+                    Ok(got) => {
+                        status.center_hz.store(got, Ordering::Relaxed);
+                        info!("перестройка на {got} Гц");
+                    }
+                    Err(reason) => warn!("перестройка отклонена: {reason}"),
+                }
                 last_apply = std::time::Instant::now();
             }
         }

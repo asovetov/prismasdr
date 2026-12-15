@@ -28,6 +28,8 @@ extern "C" {
 
     fn rtlsdr_set_tuner_gain_mode(dev: *mut RtlsdrDev, manual: c_int) -> c_int;
     fn rtlsdr_get_tuner_gains(dev: *mut RtlsdrDev, gains: *mut c_int) -> c_int;
+    fn rtlsdr_get_tuner_type(dev: *mut RtlsdrDev) -> c_int;
+    fn rtlsdr_set_direct_sampling(dev: *mut RtlsdrDev, on: c_int) -> c_int;
     fn rtlsdr_set_tuner_gain(dev: *mut RtlsdrDev, gain: c_int) -> c_int;
     fn rtlsdr_set_agc_mode(dev: *mut RtlsdrDev, on: c_int) -> c_int;
     fn rtlsdr_set_freq_correction(dev: *mut RtlsdrDev, ppm: c_int) -> c_int;
@@ -139,10 +141,42 @@ impl Device {
         }
     }
 
-    pub fn set_center(&self, hz: u32) -> u32 {
-        unsafe {
-            rtlsdr_set_center_freq(self.raw, hz);
-            rtlsdr_get_center_freq(self.raw)
+    /// Перестройка с проверкой границ. Возвращает то, что реально встало,
+    /// либо ошибку с понятной причиной — молча в тюнер не пишем.
+    pub fn set_center(&self, hz: u32) -> Result<u32, String> {
+        let (min, max) = self.freq_range();
+        if hz < min || hz > max {
+            return Err(format!(
+                "частота {:.3} МГц вне диапазона приёмника {:.0}–{:.0} МГц",
+                hz as f64 / 1e6,
+                min as f64 / 1e6,
+                max as f64 / 1e6
+            ));
+        }
+        // Ниже 24 МГц тюнер не работает: включаем прямую оцифровку по Q,
+        // иначе прибор получает невозможную настройку и уходит с шины.
+        let direct = if hz < 24_000_000 { 2 } else { 0 };
+        unsafe { rtlsdr_set_direct_sampling(self.raw, direct) };
+
+        let rc = unsafe { rtlsdr_set_center_freq(self.raw, hz) };
+        if rc != 0 {
+            return Err(format!("тюнер не принял {:.3} МГц", hz as f64 / 1e6));
+        }
+        Ok(unsafe { rtlsdr_get_center_freq(self.raw) })
+    }
+
+    /// Границы настройки, Гц. Отправлять частоту вне их нельзя: тюнер
+    /// не переваривает невозможную настройку и отваливается от шины.
+    pub fn freq_range(&self) -> (u32, u32) {
+        match unsafe { rtlsdr_get_tuner_type(self.raw) } {
+            1 => (52_000_000, 2_200_000_000),  // E4000, с провалами внутри
+            2 => (22_000_000, 1_100_000_000),  // FC0012
+            3 => (22_000_000, 1_100_000_000),  // FC0013
+            4 => (37_000_000, 1_100_000_000),  // FC2580
+            // R820T и R828D. У блога V4 есть преобразователь вниз, поэтому
+            // нижняя граница 500 кГц, а не 24 МГц: ниже 24 МГц включается
+            // прямая оцифровка по ветви Q.
+            _ => (500_000, 1_766_000_000),
         }
     }
 

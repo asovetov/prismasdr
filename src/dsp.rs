@@ -39,9 +39,24 @@ impl Spectrum {
     /// iq — чередование I,Q по байту со знаком (как отдаёт RTL-SDR).
     pub fn compute(&mut self, iq: &[u8]) -> &[f32] {
         let pairs = (iq.len() / 2).min(self.n);
+
+        // Постоянная составляющая: у дешёвых свистков и в прямой оцифровке
+        // в центре стоит игла на весь экран. Вычитаем среднее по блоку.
+        let mut sum_i = 0.0f32;
+        let mut sum_q = 0.0f32;
         for i in 0..pairs {
-            let re = (iq[i * 2] as f32 - 127.5) / 128.0;
-            let im = (iq[i * 2 + 1] as f32 - 127.5) / 128.0;
+            sum_i += (iq[i * 2] as f32 - 127.5) / 128.0;
+            sum_q += (iq[i * 2 + 1] as f32 - 127.5) / 128.0;
+        }
+        let (dc_i, dc_q) = if pairs > 0 {
+            (sum_i / pairs as f32, sum_q / pairs as f32)
+        } else {
+            (0.0, 0.0)
+        };
+
+        for i in 0..pairs {
+            let re = (iq[i * 2] as f32 - 127.5) / 128.0 - dc_i;
+            let im = (iq[i * 2 + 1] as f32 - 127.5) / 128.0 - dc_q;
             self.buf[i] = Complex32::new(re * self.window[i], im * self.window[i]);
         }
         for i in pairs..self.n {
