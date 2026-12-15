@@ -175,13 +175,18 @@ function hzToX(hz, w){
   return (hz - rx.center - viewCenter) / viewSpan() * w + w / 2;
 }
 
-/// Значение бина, который попадает в эту точку.
+/// Значение в точке: соседние бины смешиваются, чтобы при зуме не было
+/// квадратов и ступенек — разрешение выше не станет, но картинка честная.
 function binAt(x, w){
   const rx = cur();
   if (!rx) return -110;
   const hz = xToHz(x, w);
-  const idx = Math.round((hz - rx.center) / rx.rate * BINS + BINS / 2);
-  return idx >= 0 && idx < BINS ? rx.spec[idx] : -110;
+  const pos = (hz - rx.center) / rx.rate * BINS + BINS / 2;
+  const i0 = Math.floor(pos);
+  if (i0 < 0 || i0 >= BINS) return -110;
+  const i1 = Math.min(BINS - 1, Math.max(0, i0 + 1));
+  const f = Math.max(0, Math.min(1, pos - i0));
+  return rx.spec[i0] * (1 - f) + rx.spec[i1] * f;
 }
 
 function fit(){

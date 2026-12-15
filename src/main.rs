@@ -206,10 +206,9 @@ async fn main() -> anyhow::Result<()> {
             let table = table.clone();
             let heard = heard.clone();
             let ac_tx = ac_tx.clone();
-            let decoders = settings.decoders.clone();
             std::thread::spawn(move || {
                 run_receiver(
-                    id, info, demo, rx_cfg, decoders, status, frames, iq, table, heard, ac_tx, cmd_rx,
+                    id, info, demo, rx_cfg, status, frames, iq, table, ac_tx, cmd_rx,
                 )
             });
         }
@@ -418,6 +417,14 @@ async fn ws_loop(mut socket: WebSocket, app: App) {
     let mut waiting: Vec<f32> = Vec::new();
     let mut rate = app.receivers[selected].status.rate_hz.load(Ordering::Relaxed);
 
+    // Декодеры живут у слушателя и слушают то, на что он настроился:
+    // у каждого своя частота, поэтому включаются по одному из интерфейса.
+    let mut dec_aprs: Option<aprs::AprsDemod> = None;
+    let mut dec_pocsag = false;
+    let mut dec_baud: u32 = 1200;
+    let mut dec_ft8: Option<external::ExternalDecoder> = None;
+    let mut produced: Vec<f32> = Vec::new();
+
     loop {
         tokio::select! {
             frame = frames.recv() => match frame {
@@ -449,8 +456,50 @@ async fn ws_loop(mut socket: WebSocket, app: App) {
                         waiting.clear();
                         chan = Some(audio::Channel::new(mode, offset_hz, rate as f32));
                     }
+                    produced.clear();
                     if let Some(ch) = chan.as_mut() {
-                        ch.process(&bytes, &mut waiting);
+                        ch.process(&bytes, &mut produced);
+                    }
+
+                    if let Some(demod) = dec_aprs.as_mut() {
+                        let mut got = Vec::new();
+                        demod.process(&produced, &mut got);
+                        for f in got {
+                            let pos = f.position();
+                            let msg = serde_json::json!({
+                                "cmd": "decode", "kind": "aprs", "id": f.source,
+                                "text": f.info, "lat": pos.map(|p| p.0), "lon": pos.map(|p| p.1),
+                            });
+                            let _ = socket.send(Message::Text(msg.to_string().into())).await;
+                        }
+                    }
+                    if dec_pocsag {
+                        let bits = pocsag::bits_from_audio(&produced, 48_000.0, dec_baud);
+                        for m in pocsag::decode_bits(&bits) {
+                            let text = m.render();
+                            if text.trim().is_empty() {
+                                continue;
+                            }
+                            let msg = serde_json::json!({
+                                "cmd": "decode", "kind": "pocsag",
+                                "id": format!("{:07}", m.address), "text": text,
+                            });
+                            let _ = socket.send(Message::Text(msg.to_string().into())).await;
+                        }
+                    }
+                    if let Some(ext) = dec_ft8.as_mut() {
+                        if let Some(lines) = ext.feed(&produced) {
+                            for line in lines {
+                                let msg = serde_json::json!({
+                                    "cmd": "decode", "kind": "ft8", "id": "ft8", "text": line,
+                                });
+                                let _ = socket.send(Message::Text(msg.to_string().into())).await;
+                            }
+                        }
+                    }
+
+                    waiting.extend_from_slice(&produced);
+                    {
                         while waiting.len() >= 960 {
                             let samples: Vec<f32> = waiting.drain(..960).collect();
                             let center = status.center_hz.load(Ordering::Relaxed);
@@ -499,6 +548,39 @@ async fn ws_loop(mut socket: WebSocket, app: App) {
                                 waiting.clear();
                             }
                         }
+                        Some("decoder") => {
+                            let kind = v.get("kind").and_then(|k| k.as_str()).unwrap_or("");
+                            let on = v.get("on").and_then(|b| b.as_bool()).unwrap_or(false);
+                            match kind {
+                                "aprs" => {
+                                    dec_aprs = if on { Some(aprs::AprsDemod::new(48_000.0)) } else { None };
+                                }
+                                "pocsag" => {
+                                    dec_pocsag = on;
+                                    if let Some(b) = v.get("baud").and_then(|b| b.as_u64()) {
+                                        dec_baud = b as u32;
+                                    }
+                                }
+                                "ft8" => {
+                                    dec_ft8 = if on {
+                                        Some(external::ExternalDecoder::new(
+                                            external::ExternalConfig {
+                                                name: "FT8".into(),
+                                                program: v.get("program").and_then(|p| p.as_str()).unwrap_or("").to_string(),
+                                                args: v.get("args").and_then(|a| a.as_str()).unwrap_or("-8 {}").to_string(),
+                                                freq_hz: 0,
+                                                enabled: true,
+                                                window_s: 15,
+                                            },
+                                            48_000.0,
+                                        ))
+                                    } else {
+                                        None
+                                    };
+                                }
+                                _ => {}
+                            }
+                        }
                         Some("tune") => {
                             if let Some(hz) = v.get("center_hz").and_then(|h| h.as_u64()) {
                                 let hz = hz as u32;
@@ -529,12 +611,10 @@ fn run_receiver(
     info: Option<rtl::DeviceInfo>,
     demo: bool,
     cfg: config::RxConfig,
-    decoders: Vec<config::DecoderEntry>,
     status: Arc<RxStatus>,
     frames: broadcast::Sender<Arc<Vec<u8>>>,
     iq: broadcast::Sender<Arc<Vec<u8>>>,
     table: AircraftTable,
-    heard: HeardLog,
     aircraft: broadcast::Sender<Arc<String>>,
     mut cmd_rx: mpsc::UnboundedReceiver<Cmd>,
 ) {
@@ -548,12 +628,10 @@ fn run_receiver(
                     id,
                     dev,
                     cfg.clone(),
-                    decoders.clone(),
                     status.clone(),
                     frames.clone(),
                     iq.clone(),
                     table.clone(),
-                    heard.clone(),
                     aircraft.clone(),
                     &mut cmd_rx,
                     rate,
@@ -580,12 +658,10 @@ fn run_hardware(
     id: u8,
     info: rtl::DeviceInfo,
     cfg: config::RxConfig,
-    decoders: Vec<config::DecoderEntry>,
     status: Arc<RxStatus>,
     frames: broadcast::Sender<Arc<Vec<u8>>>,
     iq: broadcast::Sender<Arc<Vec<u8>>>,
     table: AircraftTable,
-    heard: HeardLog,
     aircraft: broadcast::Sender<Arc<String>>,
     cmd_rx: &mut mpsc::UnboundedReceiver<Cmd>,
     rate: u32,
@@ -646,17 +722,7 @@ fn run_hardware(
     let mut last_aircraft = std::time::Instant::now();
     let mut last_stat = std::time::Instant::now();
 
-    /// Декодер, работающий на своей частоте внутри текущего окна.
-    struct Active {
-        kind: String,
-        freq_hz: u32,
-        baud: u32,
-        chan: audio::Channel,
-        aprs: Option<aprs::AprsDemod>,
-        ext: Option<external::ExternalDecoder>,
-    }
-    let mut active: Vec<Active> = Vec::new();
-    let mut dec_audio: Vec<f32> = Vec::new();
+    let mut last_gain = 0.0f64;
     let mut last_apply = std::time::Instant::now() - std::time::Duration::from_secs(1);
     let mut pending_center: Option<u32> = None;
     let mut pending_gain: Option<f64> = None;
@@ -688,51 +754,6 @@ fn run_hardware(
             }
         }
 
-        // держим включёнными только те декодеры, чья частота попала в окно
-        let center_now = status.center_hz.load(Ordering::Relaxed);
-        for d in decoders.iter().filter(|d| d.enabled) {
-            let inside = (d.freq_hz as i64 - center_now as i64).abs() <= rate as i64 / 2;
-            let exists = active
-                .iter()
-                .any(|a| a.kind == d.kind && a.freq_hz == d.freq_hz);
-            if inside && !exists {
-                let offset = d.freq_hz as f32 - center_now as f32;
-                let ext = if d.kind == "ft8" {
-                    Some(external::ExternalDecoder::new(
-                        external::ExternalConfig {
-                            name: "FT8".into(),
-                            program: d.program.clone(),
-                            args: if d.args.is_empty() { "-8 {}".into() } else { d.args.clone() },
-                            freq_hz: d.freq_hz,
-                            enabled: true,
-                            window_s: 15,
-                        },
-                        48_000.0,
-                    ))
-                } else {
-                    None
-                };
-                active.push(Active {
-                    kind: d.kind.clone(),
-                    freq_hz: d.freq_hz,
-                    baud: d.baud,
-                    chan: audio::Channel::new(audio::Mode::Nfm, offset, rate as f32),
-                    aprs: if d.kind == "aprs" {
-                        Some(aprs::AprsDemod::new(48_000.0))
-                    } else {
-                        None
-                    },
-                    ext,
-                });
-                info!(
-                    "приёмник #{id}: декодер {} на {:.3} МГц",
-                    d.kind,
-                    d.freq_hz as f64 / 1e6
-                );
-            }
-        }
-        active.retain(|a| (a.freq_hz as i64 - center_now as i64).abs() <= rate as i64 / 2);
-
         match rx.recv_timeout(std::time::Duration::from_millis(100)) {
             Ok(chunk) => {
                 if chunk.len() < FFT_BINS * 2 {
@@ -747,160 +768,6 @@ fn run_hardware(
                 let _ = frames.send(frame);
                 let _ = iq.send(Arc::new(chunk.clone()));
 
-                // декодеры: свой звук из общего потока
-                for a in active.iter_mut() {
-                    dec_audio.clear();
-                    a.chan.process(&chunk, &mut dec_audio);
-                    if dec_audio.is_empty() {
-                        continue;
-                    }
-                    match a.kind.as_str() {
-                        "aprs" => {
-                            if let Some(demod) = a.aprs.as_mut() {
-                                let mut got = Vec::new();
-                                demod.process(&dec_audio, &mut got);
-                                for f in got {
-                                    let pos = f.position();
-                                    let mut log = heard.lock().unwrap();
-                                    log.push((
-                                        Heard {
-                                            kind: "aprs".into(),
-                                            id: f.source.clone(),
-                                            freq_hz: a.freq_hz,
-                                            lat: pos.map(|p| p.0),
-                                            lon: pos.map(|p| p.1),
-                                            text: f.info.clone(),
-                                            age_s: 0,
-                                        },
-                                        std::time::Instant::now(),
-                                    ));
-                                    if log.len() > 500 {
-                                        log.drain(..100);
-                                    }
-                                    info!("APRS: {} — {}", f.source, f.kind());
-                                }
-                            }
-                        }
-                        "pocsag" => {
-                            let bits = pocsag::bits_from_audio(&dec_audio, 48_000.0, a.baud);
-                            for m in pocsag::decode_bits(&bits) {
-                                let text = m.render();
-                                if text.trim().is_empty() {
-                                    continue;
-                                }
-                                let mut log = heard.lock().unwrap();
-                                log.push((
-                                    Heard {
-                                        kind: "pocsag".into(),
-                                        id: format!("{:07}", m.address),
-                                        freq_hz: a.freq_hz,
-                                        lat: None,
-                                        lon: None,
-                                        text: text.clone(),
-                                        age_s: 0,
-                                    },
-                                    std::time::Instant::now(),
-                                ));
-                                if log.len() > 500 {
-                                    log.drain(..100);
-                                }
-                                info!("пейджер {}: {}", m.address, text);
-                            }
-                        }
-                        "ft8" => {
-                            if let Some(ext) = a.ext.as_mut() {
-                                if let Some(lines) = ext.feed(&dec_audio) {
-                                    for line in lines {
-                                        let mut log = heard.lock().unwrap();
-                                        log.push((
-                                            Heard {
-                                                kind: "ft8".into(),
-                                                id: line.split_whitespace().nth(2).unwrap_or("ft8").to_string(),
-                                                freq_hz: a.freq_hz,
-                                                lat: None,
-                                                lon: None,
-                                                text: line.clone(),
-                                                age_s: 0,
-                                            },
-                                            std::time::Instant::now(),
-                                        ));
-                                        if log.len() > 500 {
-                                            log.drain(..100);
-                                        }
-                                        info!("FT8: {}", line);
-                                    }
-                                }
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-
-                // 1090 МГц: разбираем борта
-                let center = status.center_hz.load(Ordering::Relaxed) as i64;
-                if (center - 1_090_000_000).abs() < 1_200_000 {
-                    demod.process(&chunk, rate as f64, &mut msgs, &mut fix);
-
-                    let now = std::time::Instant::now();
-                    {
-                        let mut table = table.lock().unwrap();
-                        for msg in msgs.drain(..) {
-                            let entry = table.entry(msg.icao).or_insert_with(|| {
-                                (
-                                    Aircraft {
-                                        icao: format!("{:06X}", msg.icao),
-                                        ..Default::default()
-                                    },
-                                    now,
-                                )
-                            });
-                            entry.1 = now;
-                            if let Some(c) = msg.callsign() {
-                                entry.0.callsign = Some(c);
-                            }
-                            if let Some(a) = msg.altitude() {
-                                entry.0.alt_ft = Some(a);
-                            }
-                            if let Some((speed, heading)) = msg.velocity() {
-                                entry.0.speed_kt = Some(speed);
-                                entry.0.heading = Some(heading);
-                            }
-                        }
-                        if let Some((icao, lat, lon)) = fix.take() {
-                            if let Some(e) = table.get_mut(&icao) {
-                                e.0.lat = Some(lat);
-                                e.0.lon = Some(lon);
-                            }
-                        }
-                    }
-
-                    if last_stat.elapsed() >= std::time::Duration::from_secs(10) {
-                        last_stat = std::time::Instant::now();
-                        info!(
-                            "приёмник #{id}: ADS-B преамбул {}, чётность {}, сообщений {}",
-                            demod.preambles, demod.crc_ok, demod.df17
-                        );
-                    }
-
-                    // раз в секунду отдаём таблицу всем, кто смотрит
-                    if last_aircraft.elapsed() >= std::time::Duration::from_secs(1) {
-                        last_aircraft = now;
-                        let list: Vec<Aircraft> = {
-                            let table = table.lock().unwrap();
-                            table
-                                .values()
-                                .filter(|(_, seen)| seen.elapsed().as_secs() < 300)
-                                .map(|(ac, seen)| {
-                                    let mut ac = ac.clone();
-                                    ac.age_s = seen.elapsed().as_secs();
-                                    ac
-                                })
-                                .collect()
-                        };
-                        let json = serde_json::json!({"cmd": "aircraft", "list": list});
-                        let _ = aircraft.send(Arc::new(json.to_string()));
-                    }
-                }
             }
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => break Err(anyhow::anyhow!("поток прерван")),
