@@ -12,11 +12,9 @@ const IDLE: u32 = 0x7A89_C197;
 pub struct PocsagMessage {
     /// номер пейджера (capcode)
     pub address: u32,
-    /// функция 0–3: обычно тип вызова
-    pub function: u8,
-    pub text: String,
-    /// цифровое сообщение (только цифры) или текстовое
+    /// цифровая страница (только цифры) или текстовая
     pub numeric: bool,
+    pub text: String,
 }
 
 impl PocsagMessage {
@@ -76,9 +74,8 @@ fn decode_batch(bits: &[u8], i: &mut usize, out: &mut Vec<PocsagMessage>) {
             if let Some(done) = current.take() {
                 out.push(PocsagMessage {
                     address: done.0,
-                    function: done.1,
-                    text: done.2,
                     numeric: done.3,
+                    text: done.2,
                 });
             }
             let address_bits = (word >> 13) & 0x3FFFF;
@@ -103,9 +100,8 @@ fn decode_batch(bits: &[u8], i: &mut usize, out: &mut Vec<PocsagMessage>) {
     if let Some(done) = current {
         out.push(PocsagMessage {
             address: done.0,
-            function: done.1,
-            text: done.2,
             numeric: done.3,
+            text: done.2,
         });
     }
 }

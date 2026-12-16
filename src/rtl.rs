@@ -1,12 +1,10 @@
-//! Тонкая привязка к librtlsdr. Только то, что нужно приёмнику.
+//! Перечисление подключённых RTL-SDR.
+//!
+//! Приём идёт отдельным процессом `rtl_sdr`, поэтому от библиотеки нужен только
+//! список приборов: имя и серийник для интерфейса.
 
 use std::ffi::CStr;
-use std::os::raw::{c_char, c_int, c_void};
-
-#[repr(C)]
-pub struct RtlsdrDev {
-    _private: [u8; 0],
-}
+use std::os::raw::{c_char, c_int};
 
 extern "C" {
     fn rtlsdr_get_device_count() -> u32;
@@ -17,43 +15,7 @@ extern "C" {
         product: *mut c_char,
         serial: *mut c_char,
     ) -> c_int;
-
-    fn rtlsdr_open(dev: *mut *mut RtlsdrDev, index: u32) -> c_int;
-    fn rtlsdr_close(dev: *mut RtlsdrDev) -> c_int;
-
-    fn rtlsdr_set_center_freq(dev: *mut RtlsdrDev, freq: u32) -> c_int;
-    fn rtlsdr_get_center_freq(dev: *mut RtlsdrDev) -> u32;
-    fn rtlsdr_set_sample_rate(dev: *mut RtlsdrDev, rate: u32) -> c_int;
-    fn rtlsdr_get_sample_rate(dev: *mut RtlsdrDev) -> u32;
-
-    fn rtlsdr_set_tuner_gain_mode(dev: *mut RtlsdrDev, manual: c_int) -> c_int;
-    fn rtlsdr_get_tuner_gains(dev: *mut RtlsdrDev, gains: *mut c_int) -> c_int;
-    fn rtlsdr_get_tuner_type(dev: *mut RtlsdrDev) -> c_int;
-    fn rtlsdr_set_direct_sampling(dev: *mut RtlsdrDev, on: c_int) -> c_int;
-    fn rtlsdr_set_bias_tee(dev: *mut RtlsdrDev, on: c_int) -> c_int;
-    fn rtlsdr_set_tuner_gain(dev: *mut RtlsdrDev, gain: c_int) -> c_int;
-    fn rtlsdr_set_agc_mode(dev: *mut RtlsdrDev, on: c_int) -> c_int;
-    fn rtlsdr_set_freq_correction(dev: *mut RtlsdrDev, ppm: c_int) -> c_int;
-
-    fn rtlsdr_reset_buffer(dev: *mut RtlsdrDev) -> c_int;
-    fn rtlsdr_read_async(
-        dev: *mut RtlsdrDev,
-        cb: Option<ReadCallback>,
-        ctx: *mut c_void,
-        buf_num: u32,
-        buf_len: u32,
-    ) -> c_int;
-    fn rtlsdr_cancel_async(dev: *mut RtlsdrDev) -> c_int;
-    fn rtlsdr_read_sync(
-        dev: *mut RtlsdrDev,
-        buf: *mut c_void,
-        len: c_int,
-        n_read: *mut c_int,
-    ) -> c_int;
 }
-
-/// Колбэк потока: librtlsdr зовёт его из своего потока на каждый буфер.
-pub type ReadCallback = extern "C" fn(buf: *mut u8, len: u32, ctx: *mut c_void);
 
 /// Найденный приёмник.
 #[derive(Debug, Clone)]

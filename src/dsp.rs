@@ -32,10 +32,6 @@ impl Spectrum {
         }
     }
 
-    pub fn bins(&self) -> usize {
-        self.n
-    }
-
     /// iq — чередование I,Q по байту со знаком (как отдаёт RTL-SDR).
     pub fn compute(&mut self, iq: &[u8]) -> &[f32] {
         let pairs = (iq.len() / 2).min(self.n);

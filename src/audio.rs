@@ -193,10 +193,6 @@ impl Channel {
         self.nco_step = -2.0 * PI * center / sample_rate;
     }
 
-    pub fn set_mode(&mut self, mode: Mode) {
-        self.mode = mode;
-    }
-
     /// Полоса пропускания: нижняя и верхняя границы относительно настройки,
     /// и крутизна спада в отводах фильтра (чем больше, тем круче).
     pub fn set_passband(&mut self, lower_hz: f32, upper_hz: f32, taps: usize) {

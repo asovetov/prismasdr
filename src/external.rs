@@ -62,10 +62,6 @@ impl ExternalDecoder {
         }
     }
 
-    pub fn config(&self) -> &ExternalConfig {
-        &self.cfg
-    }
-
     /// Кормим звуком 48 кГц. Возвращает строки декода, когда окно набралось.
     pub fn feed(&mut self, audio: &[f32]) -> Option<Vec<String>> {
         if !self.cfg.enabled || self.cfg.program.trim().is_empty() {

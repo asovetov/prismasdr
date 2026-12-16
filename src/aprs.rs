@@ -13,24 +13,20 @@ pub struct AprsFrame {
 }
 
 impl AprsFrame {
+    /// Строка в виде, привычном для APRS: позывной, маршрут, текст.
+    pub fn header(&self) -> String {
+        if self.path.is_empty() {
+            format!("{}>{}", self.source, self.destination)
+        } else {
+            format!("{}>{},{}", self.source, self.destination, self.path.join(","))
+        }
+    }
+
     /// Координаты из поля данных, если это позиция.
     pub fn position(&self) -> Option<(f64, f64)> {
         parse_position(&self.info)
     }
 
-    /// Что это за станция: тип пакета словами.
-    pub fn kind(&self) -> &'static str {
-        let b = self.info.as_bytes();
-        match b.first() {
-            Some(b'!') | Some(b'=') => "позиция",
-            Some(b'/') | Some(b'@') => "позиция со временем",
-            Some(b'>') => "статус",
-            Some(b':') => "сообщение",
-            Some(b';') => "объект",
-            Some(b'T') => "трек",
-            _ => "данные",
-        }
-    }
 }
 
 /// Широта и долгота в формате APRS: 8 знаков, минуты с сотыми.

@@ -11,7 +11,6 @@ const CRC_POLY: u32 = 0xFFF409;
 /// Одно принятое сообщение.
 #[derive(Debug, Clone)]
 pub struct AdsbMessage {
-    pub df: u8,
     pub icao: u32,
     pub payload: Vec<u8>,
 }
@@ -328,7 +327,6 @@ impl Demodulator {
             self.df17 += 1;
 
             let msg = AdsbMessage {
-                df,
                 icao: ((bits[1] as u32) << 16) | ((bits[2] as u32) << 8) | bits[3] as u32,
                 payload: bits[4..].to_vec(),
             };
@@ -355,6 +353,7 @@ impl Demodulator {
 }
 
 /// Значение огибающей в дробной позиции: линейная интерполяция между отсчётами.
+#[cfg(test)]
 fn mag_at(mag: &[f32], pos: f64) -> f32 {
     if mag.is_empty() {
         return 0.0;
@@ -412,7 +411,6 @@ mod tests {
             0x8D, 0x48, 0x40, 0xD6, 0x20, 0x2C, 0xC3, 0x71, 0xC3, 0x2C, 0xE0, 0x57, 0x60, 0x98,
         ];
         let msg = AdsbMessage {
-            df: bytes[0] >> 3,
             icao: 0x4840D6,
             payload: bytes[4..].to_vec(),
         };

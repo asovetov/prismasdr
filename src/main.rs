@@ -88,7 +88,7 @@ struct Rx {
 
 /// Борт в таблице наблюдения.
 #[derive(Clone, Default, Serialize)]
-struct Aircraft {
+pub struct Aircraft {
     icao: String,
     callsign: Option<String>,
     alt_ft: Option<i32>,
@@ -104,7 +104,7 @@ pub type AircraftTable = Arc<Mutex<std::collections::HashMap<u32, (Aircraft, std
 
 /// Что поймали декодеры: APRS, пейджинг, FT8.
 #[derive(Clone, Serialize)]
-struct Heard {
+pub struct Heard {
     kind: String,
     id: String,
     freq_hz: u32,
@@ -529,7 +529,8 @@ async fn ws_loop(mut socket: WebSocket, app: App) {
                             let pos = f.position();
                             let msg = serde_json::json!({
                                 "cmd": "decode", "kind": "aprs", "id": f.source,
-                                "text": f.info, "lat": pos.map(|p| p.0), "lon": pos.map(|p| p.1),
+                                "text": format!("{}: {}", f.header(), f.info),
+                                "lat": pos.map(|p| p.0), "lon": pos.map(|p| p.1),
                             });
                             let _ = socket.send(Message::Text(msg.to_string().into())).await;
                         }
@@ -545,6 +546,7 @@ async fn ws_loop(mut socket: WebSocket, app: App) {
                             let msg = serde_json::json!({
                                 "cmd": "decode", "kind": "pocsag",
                                 "id": format!("{:07}", m.address), "text": text,
+                                "numeric": m.numeric,
                             });
                             let _ = socket.send(Message::Text(msg.to_string().into())).await;
                         }
@@ -946,27 +948,19 @@ fn run_hardware(
     cmd_rx: &mut mpsc::UnboundedReceiver<Cmd>,
     rate: u32,
 ) -> anyhow::Result<()> {
-    use std::sync::mpsc::{RecvTimeoutError, Sender};
-
-    struct Ctx {
-        tx: Sender<Vec<u8>>,
-    }
-
-    extern "C" fn on_data(buf: *mut u8, len: u32, ctx: *mut std::ffi::c_void) {
-        if buf.is_null() || len == 0 {
-            return;
-        }
-        let ctx = unsafe { &*(ctx as *const Ctx) };
-        let data = unsafe { std::slice::from_raw_parts(buf, len as usize) };
-        let _ = ctx.tx.send(data.to_vec());
-    }
+    use std::sync::mpsc::RecvTimeoutError;
 
     // Источник — отдельный процесс rtl_sdr, как у OpenWebRX+. Драйвер
     // инициализируется заново на каждый запуск, поэтому зависшее состояние
     // тюнера не переезжает из настройки в настройку.
+    // После сбоя потока остаёмся на той частоте, где слушали: иначе приёмник
+    // прыгает на частоту из настроек и человек слышит не то, что выбрал
     let want = status.wanted_hz.load(Ordering::Relaxed);
+    let last = status.center_hz.load(Ordering::Relaxed);
     let mut center = if want > 0 {
         want
+    } else if last > 0 {
+        last
     } else if cfg.center_hz > 0 {
         cfg.center_hz
     } else {
@@ -974,8 +968,7 @@ fn run_hardware(
     };
     let mut gain = cfg.gain_db;
 
-    let mut child: Option<std::process::Child> = None;
-    let mut rx: std::sync::mpsc::Receiver<Vec<u8>> = {
+    let (mut child, mut rx): (Option<std::process::Child>, std::sync::mpsc::Receiver<Vec<u8>>) = {
         let (c, r) = spawn_source(
             &cfg.backend,
             &cfg.driver,
@@ -985,9 +978,8 @@ fn run_hardware(
             gain,
             cfg.ppm,
         )
-            .map_err(|e| anyhow::anyhow!(e))?;
-        child = Some(c);
-        r
+        .map_err(|e| anyhow::anyhow!(e))?;
+        (Some(c), r)
     };
 
     status.freq_min.store(500_000, Ordering::Relaxed);

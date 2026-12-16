@@ -1,7 +1,7 @@
 //! Настройки сервера: читаются из файла, меняются из админки.
 
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 pub const CONFIG_FILE: &str = "prismasdr.json";
 
@@ -282,9 +282,6 @@ impl AppConfig {
         Ok(())
     }
 
-    pub fn receiver(&self, index: usize) -> Option<&RxConfig> {
-        self.receivers.get(index)
-    }
 }
 
 /// Проверка присланных настроек: то, что нельзя, отсекаем до записи.
@@ -309,6 +306,3 @@ pub fn validate(cfg: &AppConfig) -> Result<(), String> {
     Ok(())
 }
 
-pub fn exists() -> bool {
-    Path::new(CONFIG_FILE).exists()
-}
