@@ -1081,21 +1081,23 @@ fn run_hardware(
                 if chunk.len() < FFT_BINS * 2 {
                     continue;
                 }
-                // Кадры уходят не чаще двадцати в секунду: при сотне в секунду
-                // браузер не успевал рисовать и отставать начинал звук.
-                if last_frame_sent.elapsed() < std::time::Duration::from_millis(50) {
-                    continue;
-                }
-                last_frame_sent = std::time::Instant::now();
-                let bins = spectrum.compute(&chunk);
-                let frame = Arc::new(dsp::pack_frame(
-                    id,
-                    status.center_hz.load(Ordering::Relaxed),
-                    status.rate_hz.load(Ordering::Relaxed),
-                    bins,
-                ));
-                let _ = frames.send(frame);
+                // Звук и декодеры получают каждую порцию. Ограничитель ниже
+                // относится только к картинке, иначе звук приходит обрывками.
                 let _ = iq.send(Arc::new(chunk.clone()));
+
+                // Картинка уходит не чаще двадцати раз в секунду: при сотне
+                // браузер не успевал рисовать.
+                if last_frame_sent.elapsed() >= std::time::Duration::from_millis(50) {
+                    last_frame_sent = std::time::Instant::now();
+                    let bins = spectrum.compute(&chunk);
+                    let frame = Arc::new(dsp::pack_frame(
+                        id,
+                        status.center_hz.load(Ordering::Relaxed),
+                        status.rate_hz.load(Ordering::Relaxed),
+                        bins,
+                    ));
+                    let _ = frames.send(frame);
+                }
 
                 // ADS-B: импульс 0,5 мкс виден только на широкой ставке
                 let rate_now = status.rate_hz.load(Ordering::Relaxed);
