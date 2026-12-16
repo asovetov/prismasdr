@@ -159,9 +159,11 @@ pub struct AprsDemod {
     samples_per_bit: usize,
     prev_tone: Option<bool>,
     /// последние отсчёты длиной в бит: по ним считается тон
-    window: std::collections::VecDeque<f32>,
+    window: std::collections::VecDeque<(f32, f32, f32, f32)>,
     /// счётчик такта внутри бита
     clock: usize,
+    /// тон предыдущего переданного бита — только для NRZI
+    nrzi_tone: Option<bool>,
     rate: f32,
 }
 
@@ -180,48 +182,52 @@ impl AprsDemod {
             prev_tone: None,
             window: std::collections::VecDeque::new(),
             clock: 0,
+            nrzi_tone: None,
             rate,
         }
     }
 
     pub fn process(&mut self, audio: &[f32], out: &mut Vec<AprsFrame>) {
-        let n = self.samples_per_bit.max(1);
+        let n = self.samples_per_bit.max(2);
+        let half = (n / 2).max(1);
         let d1 = std::f32::consts::TAU * 1200.0 / self.rate;
         let d2 = std::f32::consts::TAU * 2200.0 / self.rate;
 
         for &s in audio {
-            self.window.push_back(s);
-            if self.window.len() > n {
+            // переносим сигнал на оба тона и сглаживаем половиной бита:
+            // так тон виден даже на границе соседних бит
+            let c1 = self.phase1200.cos();
+            let s1 = self.phase1200.sin();
+            let c2 = self.phase2200.cos();
+            let s2 = self.phase2200.sin();
+            self.window.push_back((s * c1, s * s1, s * c2, s * s2));
+            if self.window.len() > half {
                 self.window.pop_front();
             }
-            if self.window.len() < n {
+            self.phase1200 += d1;
+            if self.phase1200 > std::f32::consts::TAU {
+                self.phase1200 -= std::f32::consts::TAU;
+            }
+            self.phase2200 += d2;
+            if self.phase2200 > std::f32::consts::TAU {
+                self.phase2200 -= std::f32::consts::TAU;
+            }
+            if self.window.len() < half {
                 continue;
             }
 
-            // корреляция окна с обоими тонами: какой сильнее, тот и звучит
             let (mut i1, mut q1, mut i2, mut q2) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
-            let (mut p1, mut p2) = (0.0f32, 0.0f32);
-            for &v in self.window.iter() {
-                i1 += v * p1.cos();
-                q1 += v * p1.sin();
-                i2 += v * p2.cos();
-                q2 += v * p2.sin();
-                p1 += d1;
-                if p1 > std::f32::consts::TAU {
-                    p1 -= std::f32::consts::TAU;
-                }
-                p2 += d2;
-                if p2 > std::f32::consts::TAU {
-                    p2 -= std::f32::consts::TAU;
-                }
+            for &(a, b, c, d) in self.window.iter() {
+                i1 += a;
+                q1 += b;
+                i2 += c;
+                q2 += d;
             }
-            let e1200 = i1 * i1 + q1 * q1;
-            let e2200 = i2 * i2 + q2 * q2;
-            let tone = e2200 > e1200;
+            let tone = i2 * i2 + q2 * q2 > i1 * i1 + q1 * q1;
 
-            // смена тона — граница бита: ставим такт на середину
+            // смена тона — граница бита: дальше счёт идёт от середины бита
             if Some(tone) != self.prev_tone {
-                self.clock = n / 2;
+                self.clock = half;
                 self.prev_tone = Some(tone);
             }
             self.clock += 1;
@@ -234,12 +240,12 @@ impl AprsDemod {
 
     /// NRZI: смена тона — ноль, повтор — единица.
     fn push_tone(&mut self, tone_high: bool, out: &mut Vec<AprsFrame>) {
-        if let Some(prev) = self.prev_tone {
+        if let Some(prev) = self.nrzi_tone {
             let bit = if tone_high == prev { 1 } else { 0 };
             self.bits.push(bit);
             self.on_bit(out);
         }
-        self.prev_tone = Some(tone_high);
+        self.nrzi_tone = Some(tone_high);
     }
 
     fn on_bit(&mut self, out: &mut Vec<AprsFrame>) {
