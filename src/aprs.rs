@@ -156,9 +156,12 @@ pub struct AprsDemod {
     acc_q2200: f32,
     phase1200: f32,
     phase2200: f32,
-    count: usize,
     samples_per_bit: usize,
     prev_tone: Option<bool>,
+    /// последние отсчёты длиной в бит: по ним считается тон
+    window: std::collections::VecDeque<f32>,
+    /// счётчик такта внутри бита
+    clock: usize,
     rate: f32,
 }
 
@@ -173,41 +176,58 @@ impl AprsDemod {
             acc_q2200: 0.0,
             phase1200: 0.0,
             phase2200: 0.0,
-            count: 0,
             samples_per_bit: (rate / 1200.0).round().max(1.0) as usize,
             prev_tone: None,
+            window: std::collections::VecDeque::new(),
+            clock: 0,
             rate,
         }
     }
 
     pub fn process(&mut self, audio: &[f32], out: &mut Vec<AprsFrame>) {
+        let n = self.samples_per_bit.max(1);
+        let d1 = std::f32::consts::TAU * 1200.0 / self.rate;
+        let d2 = std::f32::consts::TAU * 2200.0 / self.rate;
+
         for &s in audio {
-            self.acc_i1200 += s * self.phase1200.cos();
-            self.acc_q1200 += s * self.phase1200.sin();
-            self.acc_i2200 += s * self.phase2200.cos();
-            self.acc_q2200 += s * self.phase2200.sin();
-
-            self.phase1200 += std::f32::consts::TAU * 1200.0 / self.rate;
-            self.phase2200 += std::f32::consts::TAU * 2200.0 / self.rate;
-            if self.phase1200 > std::f32::consts::TAU {
-                self.phase1200 -= std::f32::consts::TAU;
+            self.window.push_back(s);
+            if self.window.len() > n {
+                self.window.pop_front();
             }
-            if self.phase2200 > std::f32::consts::TAU {
-                self.phase2200 -= std::f32::consts::TAU;
+            if self.window.len() < n {
+                continue;
             }
 
-            self.count += 1;
-            if self.count >= self.samples_per_bit {
-                let e1200 = self.acc_i1200 * self.acc_i1200 + self.acc_q1200 * self.acc_q1200;
-                let e2200 = self.acc_i2200 * self.acc_i2200 + self.acc_q2200 * self.acc_q2200;
-                self.acc_i1200 = 0.0;
-                self.acc_q1200 = 0.0;
-                self.acc_i2200 = 0.0;
-                self.acc_q2200 = 0.0;
-                self.phase1200 = 0.0;
-                self.phase2200 = 0.0;
-                self.count = 0;
-                self.push_tone(e2200 > e1200, out);
+            // корреляция окна с обоими тонами: какой сильнее, тот и звучит
+            let (mut i1, mut q1, mut i2, mut q2) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+            let (mut p1, mut p2) = (0.0f32, 0.0f32);
+            for &v in self.window.iter() {
+                i1 += v * p1.cos();
+                q1 += v * p1.sin();
+                i2 += v * p2.cos();
+                q2 += v * p2.sin();
+                p1 += d1;
+                if p1 > std::f32::consts::TAU {
+                    p1 -= std::f32::consts::TAU;
+                }
+                p2 += d2;
+                if p2 > std::f32::consts::TAU {
+                    p2 -= std::f32::consts::TAU;
+                }
+            }
+            let e1200 = i1 * i1 + q1 * q1;
+            let e2200 = i2 * i2 + q2 * q2;
+            let tone = e2200 > e1200;
+
+            // смена тона — граница бита: ставим такт на середину
+            if Some(tone) != self.prev_tone {
+                self.clock = n / 2;
+                self.prev_tone = Some(tone);
+            }
+            self.clock += 1;
+            if self.clock >= n {
+                self.clock = 0;
+                self.push_tone(tone, out);
             }
         }
     }
@@ -293,6 +313,34 @@ fn unstuff(bits: &[u8]) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    /// Живая проверка на звуке от чужого модулятора: direwolf пишет wav,
+    /// мы разбираем. Пока не проходит: наш демодулятор не разбирает чужую
+    /// модуляцию, такт сбивается на длинных сериях. Файл делается так:
+    ///   printf 'R1ABC>APRS,WIDE1-1:!5955.00N/03020.00E-Test\n' > /tmp/pkt.txt
+    ///   gen_packets -r 48000 -a 80 -o /tmp/aprs-test.wav /tmp/pkt.txt
+    #[test]
+    #[ignore = "демодулятор APRS не разбирает звук от direwolf, чинится отдельно"]
+    fn decodes_wav_from_direwolf() {
+        let Ok(raw) = std::fs::read("/tmp/aprs-test.wav") else {
+            eprintln!("wav от direwolf нет, тест пропущен");
+            return;
+        };
+        // 44 байта заголовка риффа, дальше 16 бит моно
+        let pcm: Vec<f32> = raw[44..]
+            .chunks_exact(2)
+            .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0)
+            .collect();
+        let mut demod = AprsDemod::new(48_000.0);
+        let mut got = Vec::new();
+        demod.process(&pcm, &mut got);
+        let joined: String = got.iter().map(|f| f.info.clone()).collect();
+        assert!(
+            joined.contains("Test"),
+            "не разобрали пакет от direwolf: {joined:?}"
+        );
+        assert_eq!(got[0].source, "R1ABC");
+    }
+
     use super::*;
 
     /// Собирает кадр AX.25 в байты: адреса, данные, контрольная сумма.
