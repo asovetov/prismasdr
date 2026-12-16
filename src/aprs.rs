@@ -150,10 +150,6 @@ pub struct AprsDemod {
     bits: Vec<u8>,
     /// индекс бита, где начинается собранный кадр
     frame_start: Option<usize>,
-    acc_i1200: f32,
-    acc_q1200: f32,
-    acc_i2200: f32,
-    acc_q2200: f32,
     phase1200: f32,
     phase2200: f32,
     samples_per_bit: usize,
@@ -172,10 +168,6 @@ impl AprsDemod {
         Self {
             bits: Vec::new(),
             frame_start: None,
-            acc_i1200: 0.0,
-            acc_q1200: 0.0,
-            acc_i2200: 0.0,
-            acc_q2200: 0.0,
             phase1200: 0.0,
             phase2200: 0.0,
             samples_per_bit: (rate / 1200.0).round().max(1.0) as usize,

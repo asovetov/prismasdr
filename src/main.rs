@@ -739,6 +739,9 @@ fn spawn_source(
 ) -> Result<(std::process::Child, std::sync::mpsc::Receiver<Vec<u8>>), String> {
     use std::io::Read;
 
+    let backend_copy = backend.to_string();
+    let driver_copy = driver.to_string();
+
     if backend == "soapy" {
         if driver.is_empty() {
             return Err("для SoapySDR не указан драйвер, например driver=airspy".into());
@@ -852,9 +855,28 @@ fn spawn_source(
             Ok((child, rx2))
         }
         Err(_) => {
+            // Второй заход: предыдущий процесс мог ещё держать интерфейс USB
             let _ = child.kill();
             let _ = child.wait();
-            Err("rtl_sdr не отдал отсчёты: прибор не отвечает".to_string())
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            if let Ok((c2, r2)) = spawn_source(&backend_copy, &driver_copy, index, center, rate, gain_db, ppm) {
+                if let Ok(first) = r2.recv_timeout(std::time::Duration::from_secs(2)) {
+                    let (tx2, rx2) = std::sync::mpsc::channel::<Vec<u8>>();
+                    let _ = tx2.send(first);
+                    std::thread::spawn(move || {
+                        for chunk in r2 {
+                            if tx2.send(chunk).is_err() {
+                                break;
+                            }
+                        }
+                    });
+                    return Ok((c2, rx2));
+                }
+                let mut c2 = c2;
+                let _ = c2.kill();
+                let _ = c2.wait();
+            }
+            Err("источник не отдал отсчёты: прибор не отвечает".to_string())
         }
     }
 }
