@@ -40,7 +40,37 @@
   #audioBtn.on{border-color:var(--accent);color:var(--accent)}
   .msg{color:var(--muted);font-size:12px;margin-left:auto;max-width:46%;text-align:right}
   .msg.bad{color:#f87171}
-  .presets{display:flex;gap:6px;overflow-x:auto;padding:6px 12px 2px;scrollbar-width:thin}
+  /* на широком экране кнопки переносятся и полоса прокрутки не нужна;
+     на узком лента едет колесом, полоса скрыта, чтобы не лезла в оформление */
+  .presets{display:flex;flex-wrap:wrap;gap:6px;padding:6px 12px 4px}
+  @media (max-width:820px){
+    .presets{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none}
+    .presets::-webkit-scrollbar{display:none}
+  }
+  /* телефон: шапка и низ переносятся, панели не вылезают за экран */
+  @media (max-width:640px){
+    header{flex-wrap:wrap;gap:6px;padding:8px 10px}
+    .freq{font-size:19px}
+    .msg{margin-left:0;max-width:100%;text-align:left}
+    footer{flex-wrap:wrap;gap:8px;padding:8px 10px}
+    .tune{gap:4px}
+    .tune input{width:96px}
+    input[type=range]{width:84px}
+    #spectrum{height:88px}
+    .float{max-width:calc(100vw - 16px)}
+    /* палец, а не мышка: кнопки крупнее, подписи переносятся */
+    header button, footer button, footer select, .presets button{
+      min-height:34px;font-size:13px;padding:6px 10px}
+    .tune label, footer span{white-space:normal}
+    /* лента едет вбок: тонкая полоса в цвет рамки показывает, что есть ещё */
+    .presets{scrollbar-width:thin;scrollbar-color:var(--border) transparent;
+      scroll-snap-type:x proximity}
+    .presets::-webkit-scrollbar{display:block;height:5px}
+    .presets::-webkit-scrollbar-track{background:transparent}
+    .presets::-webkit-scrollbar-thumb{background:var(--border);border-radius:999px}
+    .presets button{scroll-snap-align:start}
+  }
+
   .presets button{background:var(--card);border:1px solid var(--border);color:var(--fg);
     border-radius:8px;padding:4px 9px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
   .presets button:hover{border-color:var(--accent);color:var(--accent)}
@@ -90,7 +120,12 @@
   .air-table th,.air-table td{text-align:left;padding:5px 10px;border-bottom:1px solid var(--border)}
   .air-table th{color:var(--muted);font-weight:500;position:sticky;top:0;background:var(--panel)}
   .air-table td.num{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-  .strip{display:flex;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border);overflow-x:auto;background:var(--panel)}
+  .strip{display:flex;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border);overflow-x:auto;
+    background:var(--panel);scrollbar-width:thin;scrollbar-color:var(--border) transparent}
+  .strip::-webkit-scrollbar{height:5px}
+  .strip::-webkit-scrollbar-track{background:transparent}
+  .strip::-webkit-scrollbar-thumb{background:var(--border);border-radius:999px}
+  .strip::-webkit-scrollbar-thumb:hover{background:var(--accent)}
   .sitem{border:1px solid var(--border);border-radius:10px;padding:6px 7px;min-width:132px;
     cursor:pointer;background:var(--bg);opacity:.82}
   .sitem.on{opacity:1;border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}
@@ -919,6 +954,16 @@ function applyPreset(p){
   const btn = document.querySelector(`#presets button[data-hz="${p.hz}"]`);
   if (btn) btn.classList.add('on');
 }
+
+// Колесо над лентой едет по горизонтали: полоса прокрутки скрыта,
+// и без этого до правых кнопок на телефоне не добраться
+document.addEventListener('wheel', (e)=>{
+  const box = document.getElementById('presets');
+  if (!box || !box.contains(e.target)) return;
+  if (box.scrollWidth <= box.clientWidth) return;
+  box.scrollLeft += e.deltaY + e.deltaX;
+  e.preventDefault();
+}, { passive: false });
 
 function renderPresets(){
   const box = document.getElementById('presets');
