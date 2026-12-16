@@ -474,6 +474,10 @@ async fn ws_loop(mut socket: WebSocket, app: App) {
     let mut band_taps = 127usize;
 
     let mut dec_aprs: Option<aprs::AprsDemod> = None;
+    // счётчики для отчёта: видно, что декодер живёт, даже когда молчит эфир
+    let mut dec_aprs_frames: u32 = 0;
+    let mut dec_pocsag_frames: u32 = 0;
+    let mut last_dec_report = std::time::Instant::now();
     let mut dec_pocsag = false;
     let mut dec_baud: u32 = 1200;
     let mut dec_ft8: Option<external::ExternalDecoder> = None;
@@ -521,6 +525,7 @@ async fn ws_loop(mut socket: WebSocket, app: App) {
                         let mut got = Vec::new();
                         demod.process(&produced, &mut got);
                         for f in got {
+                            dec_aprs_frames += 1;
                             let pos = f.position();
                             let msg = serde_json::json!({
                                 "cmd": "decode", "kind": "aprs", "id": f.source,
@@ -536,6 +541,7 @@ async fn ws_loop(mut socket: WebSocket, app: App) {
                             if text.trim().is_empty() {
                                 continue;
                             }
+                            dec_pocsag_frames += 1;
                             let msg = serde_json::json!({
                                 "cmd": "decode", "kind": "pocsag",
                                 "id": format!("{:07}", m.address), "text": text,
@@ -543,6 +549,24 @@ async fn ws_loop(mut socket: WebSocket, app: App) {
                             let _ = socket.send(Message::Text(msg.to_string().into())).await;
                         }
                     }
+                    // раз в минуту пишем в журнал, что декодер жив: иначе
+                    // молчание эфира не отличить от сломанного декодера
+                    if last_dec_report.elapsed() >= std::time::Duration::from_secs(60) {
+                        last_dec_report = std::time::Instant::now();
+                        if dec_aprs.is_some() {
+                            info!(
+                                "APRS на {:.3} МГц: пакетов за минуту {}",
+                                status.center_hz.load(Ordering::Relaxed) as f64 / 1e6,
+                                dec_aprs_frames
+                            );
+                            dec_aprs_frames = 0;
+                        }
+                        if dec_pocsag {
+                            info!("POCSAG: сообщений за минуту {dec_pocsag_frames}");
+                            dec_pocsag_frames = 0;
+                        }
+                    }
+
                     if let Some(ext) = dec_ft8.as_mut() {
                         if let Some(lines) = ext.feed(&produced) {
                             for line in lines {
