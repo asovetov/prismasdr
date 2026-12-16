@@ -525,6 +525,7 @@ function fmt(hz){
 
 // связь
 let ws;
+let firstOpen = true;
 connect();
 
 function connect(){
@@ -544,7 +545,10 @@ function onOpen() {
   sendControl();
   pushFilter();
   Object.entries(decState).forEach(([k, on])=>{ if (on) sendDecoder(k, true); });
-  restoreState();
+  // Восстанавливаем частоту только после обрыва. Иначе каждая открытая
+  // вкладка при загрузке перетягивала бы приёмник на свою частоту.
+  if (!firstOpen) restoreState();
+  firstOpen = false;
 }
 // Сторож на стороне страницы: если спектр перестал приходить, соединение
 // не считается живым. Так отвал приёмника виден и на чужом компьютере.
