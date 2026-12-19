@@ -1225,7 +1225,7 @@ fn run_osa(
     let mut rate_measured = false;
     let mut rate_last = Instant::now();
     let mut rate_pairs_last: u64 = 0;
-    let mut cur_rate: Option<u32> = None;
+    let mut cur_rate: Option<u32> = Some(55_200);
     let mut rate_logged = false;
     let mut pending: Vec<i16> = Vec::new();
     // накопленный до замера ставки буфер (1,5 с) уходит в звук одной порцией
@@ -1233,8 +1233,7 @@ fn run_osa(
     // osa_sdr::IF_HZ): переносим его в 0 квадратурным гетеродином NCO,
     // иначе на панораме в каждой полосе «три столба» — сигнал и его зеркало
     // на ±ПЧ и постоянка в центре.
-    let mut nco_phase = 0.0f64;
-    let mut nco_rate = osa103::SAMPLE_RATE as f64;
+    let mut osa_state = osa_sdr::RealState::default();
     info!("приёмник #{id}: ОСА103 SDR: центр {center} Гц, поток {:.1} квыб/с (±{:.1} кГц панорамы)", osa103::SAMPLE_RATE as f64 / 1000.0, osa103::SAMPLE_RATE as f64 / 2000.0);
 
     let outcome = loop {
@@ -1308,7 +1307,9 @@ fn run_osa(
         // 0,5 с уточняем по двум последним окнам (сглаживает шаг кадра) и
         // отдаём в спектр, звук и декодеры вместе со ставкой.
         if !rate_measured {
-            pending.extend_from_slice(&samples);
+            // не держим отсчёты в стороне: панорама и звук идут сразу с
+            // номинальной ставкой, замер только уточняет её через пару секунд
+            measure_pairs += (samples.len() / 2) as u64;
             let w = match measure_win {
                 Some(t) => t,
                 None => {
@@ -1317,7 +1318,6 @@ fn run_osa(
                     t
                 }
             };
-            measure_pairs = pending.len() as u64 / 2;
             let elapsed = w.elapsed().as_secs_f64();
             if elapsed >= 4.0 && measure_pairs >= 100_000 {
                 rate_measured = true;
@@ -1326,7 +1326,6 @@ fn run_osa(
                 // первая оценка сразу, чтоб панорама не ждала ещё секунду
                 let hz = ((measure_pairs as f64 / elapsed).round() as u32).clamp(40_000, 70_000);
                 cur_rate = Some(hz);
-                nco_rate = hz as f64;
                 status.rate_hz.store(hz, O::Relaxed);
                 info!("приёмник #{id}: ОСА103: частота потока {hz} Гц (замер {elapsed:.2} с)");
                 rate_logged = true;
@@ -1367,8 +1366,7 @@ fn run_osa(
                 };
                 if cur_rate != Some(hz) {
                     cur_rate = Some(hz);
-                    nco_rate = hz as f64;
-                    status.rate_hz.store(hz, O::Relaxed);
+                        status.rate_hz.store(hz, O::Relaxed);
                 }
             }
         }
@@ -1411,7 +1409,7 @@ fn run_osa(
         // Прибор даёт вещественный сигнал в канале I: Q — шум. Берём I и
         // получаем квадратуру фильтром Гильберта (см. osa_sdr::real_to_iq).
         let mono: Vec<i16> = samples.iter().step_by(2).copied().collect();
-        let chunk = osa_sdr::real_to_iq(&mono, &mut nco_phase);
+        let chunk = osa_sdr::real_to_iq(&mono, &mut osa_state);
         // в звук и декодеры — каждую порцию сразу, без ожидания окна БПФ;
         // накопленный до замера ставки буфер уходит в звук одной порцией
         // только при первом замере; здесь уже обычная порция

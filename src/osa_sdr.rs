@@ -417,32 +417,53 @@ pub fn fw_to_bitbang(fw: &[u8]) -> Vec<u8> {
 }
 
 
+/// Состояние преобразования вещественного потока в квадратуру.
+///
+/// Постоянка снимается однополюсным фильтром, а не средним по порции:
+/// вычитание среднего на каждой порции давало скачок уровня на её границах
+/// и гребёнку боковых полос с шагом «порция в секунду» (54 Гц) вокруг
+/// каждого сигнала — те самые «гармоники у каждого столба».
+pub struct RealState {
+    dc: f64,
+    hist: [f64; 63],
+    pos: usize,
+    phase: f64,
+    /// медленная оценка уровня: подстраивает яркость панорамы, но за секунды,
+    /// а не за порцию — быстрая подстройка давала гребёнку вокруг сигналов
+    agc: f64,
+}
+
+impl Default for RealState {
+    fn default() -> Self {
+        Self { dc: 0.0, hist: [0.0; 63], pos: 0, phase: 0.0, agc: 1500.0 }
+    }
+}
+
 /// Вещественный поток прибора → квадратура для остального тракта.
 ///
-/// Замер по сырому дампу: канал I несёт сигнал (разброс 6,5 тыс. на 100 МГц),
-/// канал Q — шум на 45 дБ ниже, корреляция с I около −0,2. То есть настоящей
-/// квадратуры прибор не даёт, и перенос «на ПЧ 21,395 кГц» только уводил
-/// сигнал из полосы, оставляя на панораме постоянку и её зеркала.
-///
-/// Делаем честно: берём I, снимаем постоянку, получаем аналитический сигнал
-/// фильтром Гильберта и сдвигаем на −rate/4, чтобы полоса встала вокруг
-/// центра экрана. Полоса при этом 27,7 кГц: верхняя половина — настоящая,
-/// нижняя — её зеркало, как у любого приёмника с вещественной выборкой.
-pub fn real_to_iq(samples: &[i16], phase: &mut f64) -> Vec<u8> {
+/// Замер по сырому дампу: канал I несёт сигнал, канал Q — шум на 45 дБ ниже,
+/// корреляция с I около −0,2. Настоящей квадратуры прибор не даёт, поэтому
+/// строим аналитический сигнал фильтром Гильберта и сдвигаем на −rate/4,
+/// чтобы полоса встала вокруг центра экрана.
+pub fn real_to_iq(samples: &[i16], st: &mut RealState) -> Vec<u8> {
+    const TAPS: usize = 63;
+    const MID: usize = (TAPS - 1) / 2;
+    // постоянная времени снятия постоянки: единицы герц при 55 квыб/с
+    const DC_ALPHA: f64 = 0.9995;
+    // медленная подстройка уровня: постоянная времени около двух секунд
+    const AGC_ALPHA: f64 = 0.99999;
+    const AGC_TARGET: f64 = 8.0;
+
     let mut out = Vec::with_capacity(samples.len() * 4);
     if samples.is_empty() {
         return out;
     }
-    // постоянка по порции: у прибора смещение АЦП в десятки тысяч
-    let mean = samples.iter().map(|v| *v as f64).sum::<f64>() / samples.len() as f64;
 
     // фильтр Гильберта: нечётные отводы, окно Хэмминга
-    const TAPS: usize = 63;
     let mut h = [0.0f64; TAPS];
-    let mid = (TAPS - 1) / 2;
     for (k, tap) in h.iter_mut().enumerate() {
-        let n = k as f64 - mid as f64;
-        if n.abs() < 1e-9 || (k % 2) == (mid % 2) {
+        let n = k as f64 - MID as f64;
+        if n.abs() < 1e-9 || (k % 2) == (MID % 2) {
             continue;
         }
         let sinc = (std::f64::consts::PI * n / 2.0).sin() / (std::f64::consts::PI * n);
@@ -451,54 +472,40 @@ pub fn real_to_iq(samples: &[i16], phase: &mut f64) -> Vec<u8> {
     }
 
     let rate = crate::osa103::SAMPLE_RATE as f64;
-    let step = -std::f64::consts::TAU * (rate / 4.0) / rate; // −rate/4 в центр
+    let step = -std::f64::consts::TAU * 0.25; // −rate/4, в радианах на отсчёт
 
-    // кольцевой буфер под фильтр
-    let mut hist = vec![0.0f64; TAPS];
-    let mut pos = 0usize;
-
-    let mut q_vals = Vec::with_capacity(samples.len());
     for &v in samples {
-        let x = v as f64 - mean;
-        hist[pos] = x;
-        pos = (pos + 1) % TAPS;
-        // выход фильтра Гильберта = свёртка с h
+        let x = v as f64;
+        st.dc = DC_ALPHA * st.dc + (1.0 - DC_ALPHA) * x;
+        let ac = x - st.dc;
+
+        st.hist[st.pos] = ac;
+        st.pos = (st.pos + 1) % TAPS;
         let mut q = 0.0f64;
         for (k, tap) in h.iter().enumerate() {
-            let idx = (pos + k) % TAPS;
-            q += hist[idx] * tap;
+            q += st.hist[(st.pos + k) % TAPS] * tap;
         }
-        q_vals.push(q);
-    }
 
-    let _ = phase;
-    // нормируем по действующему значению, а не по максимуму: иначе один
-    // выброс прижимал весь сигнал и панорама упиралась в потолок
-    let energy: f64 = samples
-        .iter()
-        .map(|v| {
-            let x = *v as f64 - mean;
-            x * x
-        })
-        .sum::<f64>()
-        / samples.len() as f64;
-    let rms = energy.sqrt().max(1e-9);
-    // тракт ОСА ждёт 16-битную квадратуру (Spectrum с iq16 и звук):
-    // приводим к уровню порядка нескольких тысяч, как у АЦП прибора
-    let scale = 7.0 / rms;
-    for (k, &v) in samples.iter().enumerate() {
-        let i = (v as f64 - mean) * scale;
-        let q = q_vals[k] * scale;
-        // перенос на −rate/4: умножаем на e^{j·step·n}
-        let ang = step * k as f64;
-        let (s, c) = ang.sin_cos();
-        let i2 = i * c - q * s;
-        let q2 = i * s + q * c;
+        st.agc = AGC_ALPHA * st.agc + (1.0 - AGC_ALPHA) * ac.abs();
+        let gain = AGC_TARGET / st.agc.max(20.0);
+        let i = ac * gain;
+        let q = q * gain;
+        let (sn, cs) = st.phase.sin_cos();
+        let i2 = i * cs - q * sn;
+        let q2 = i * sn + q * cs;
+        st.phase += step;
+        if st.phase > std::f64::consts::TAU {
+            st.phase -= std::f64::consts::TAU;
+        } else if st.phase < -std::f64::consts::TAU {
+            st.phase += std::f64::consts::TAU;
+        }
+
         let si = i2.clamp(-32760.0, 32760.0) as i16;
         let sq = q2.clamp(-32760.0, 32760.0) as i16;
         out.extend_from_slice(&si.to_le_bytes());
         out.extend_from_slice(&sq.to_le_bytes());
     }
+    let _ = rate;
     out
 }
 
