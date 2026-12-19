@@ -230,6 +230,42 @@ mod tests {
         );
     }
 
+    /// Генератор звука для проверки тракта целиком: биты превращаются в
+    /// манипуляцию ±0,5, как выходит из демодулятора ЧМ.
+    fn audio_from_bits(bits: &[u8], rate: f32, baud: u32) -> Vec<f32> {
+        let spb = rate / baud as f32;
+        let mut out = Vec::new();
+        for &b in bits {
+            let n = spb.round() as usize;
+            for _ in 0..n {
+                // в POCSAG единица — нижняя частота, то есть минус на выходе
+                // дискриминатора, ноль — верхняя
+                out.push(if b == 1 { -0.5 } else { 0.5 });
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn decodes_message_from_audio() {
+        let mut bits = vec![1, 0, 1, 0, 1, 0, 1, 0];
+        push_word(&mut bits, SYNC);
+        push_word(&mut bits, address_word(0x1234, 0));
+        let digits: u32 = (1 << 16) | (2 << 12) | (3 << 8) | (4 << 4);
+        push_word(&mut bits, (1 << 31) | ((digits & 0xF_FFFF) << 11));
+        for _ in 0..6 {
+            push_word(&mut bits, IDLE);
+        }
+
+        let audio = audio_from_bits(&bits, 48_000.0, 1200);
+        let from_audio = bits_from_audio(&audio, 48_000.0, 1200);
+        let msgs = decode_bits(&from_audio);
+
+        assert!(!msgs.is_empty(), "из звука сообщение не разобрано");
+        assert_eq!(msgs[0].address, 0x1234 << 3);
+        assert!(msgs[0].text.contains("1234"), "текст: {}", msgs[0].text);
+    }
+
     #[test]
     fn ignores_stream_without_sync() {
         let bits: Vec<u8> = (0..200).map(|i| ((i * 7) % 3 == 0) as u8).collect();

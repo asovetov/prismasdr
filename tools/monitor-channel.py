@@ -40,35 +40,40 @@ async def main(hz: int, kind: str, seconds: int) -> int:
 
     seen = set()
     end = time.time() + seconds
-    async with websockets.connect(f"{BASE.replace('http','ws')}/ws", max_size=None) as ws:
-        await ws.send(json.dumps({"cmd": "audio", "on": True, "mode": mode, "offset_hz": 0}))
-        if kind != "adsb":
-            await ws.send(json.dumps({"cmd": "decoder", "kind": kind, "on": True}))
+    while time.time() < end:
+        try:
+            async with websockets.connect(f"{BASE.replace('http','ws')}/ws", max_size=None) as ws:
+                await ws.send(json.dumps({"cmd": "audio", "on": True, "mode": mode, "offset_hz": 0}))
+                if kind != "adsb":
+                    await ws.send(json.dumps({"cmd": "decoder", "kind": kind, "on": True}))
 
-        while time.time() < end:
-            try:
-                await asyncio.wait_for(ws.recv(), timeout=2.0)
-            except asyncio.TimeoutError:
-                pass
-            try:
-                path = "/api/aircraft" if kind == "adsb" else "/api/heard"
-                for item in api(path):
-                    key = json.dumps(item, sort_keys=True, ensure_ascii=False)
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                    stamp = time.strftime("%H:%M:%S")
-                    if kind == "adsb":
-                        print(f"[{stamp}] борт {item.get('icao')} {item.get('callsign') or ''} "
-                              f"выс {item.get('alt_ft')} скорость {item.get('speed_kt')}")
-                    else:
-                        print(f"[{stamp}] {item.get('text')}")
-            except Exception:  # noqa: BLE001
-                pass
-
-        await ws.send(json.dumps({"cmd": "audio", "on": False, "mode": mode, "offset_hz": 0}))
-        if kind != "adsb":
-            await ws.send(json.dumps({"cmd": "decoder", "kind": kind, "on": False}))
+                while time.time() < end:
+                    try:
+                        await asyncio.wait_for(ws.recv(), timeout=2.0)
+                    except asyncio.TimeoutError:
+                        pass
+                    try:
+                        path = "/api/aircraft" if kind == "adsb" else "/api/heard"
+                        for item in api(path):
+                            key = json.dumps(item, sort_keys=True, ensure_ascii=False)
+                            if key in seen:
+                                continue
+                            seen.add(key)
+                            stamp = time.strftime("%H:%M:%S")
+                            if kind == "adsb":
+                                print(f"[{stamp}] борт {item.get('icao')} {item.get('callsign') or ''} "
+                                      f"выс {item.get('alt_ft')} скорость {item.get('speed_kt')}")
+                            else:
+                                text = item.get("text") or item.get("id") or "без текста"
+                                print(f"[{stamp}] {text}")
+                    except Exception:  # noqa: BLE001
+                        pass
+        except Exception as e:  # noqa: BLE001
+            # сервер мог перезапуститься — ждём и подключаемся снова
+            print(f"связь оборвалась ({type(e).__name__}), переподключаюсь")
+            await asyncio.sleep(2)
+            continue
+        break
 
     print(f"итого поймано: {len(seen)}")
     return 0 if seen else 2
