@@ -238,11 +238,18 @@ impl SampleStream {
     /// трансферов всегда совпадают с концами пакетов FT232R, и статус на
     /// каждой границе 64 байт внутри трансфера — поток 55,2 квыб/с проходит
     /// без потерь.
+    /// Принять один bulk-IN трансфер целиком: снять статусные байты FT232R
+    /// (`11 60`/`31 60`) в начале каждого 64-байтного пакета трансфера.
+    /// 2-байтные «только статус» посылки пропускаем целиком.
+    ///
+    /// Сетка пакетов начинается заново на каждой посылке: на записи сырых
+    /// трансферов такой разбор даёт 750 маркеров кадра против 97 у сквозной
+    /// сетки, то есть он верный.
     pub fn push_packet(&mut self, data: &[u8]) {
-        let mut clean = Vec::with_capacity(data.len());
         if data.len() == 2 && data[0] & 0x01 == 1 && data[1] & 0x40 != 0 {
             return;
         }
+        let mut clean = Vec::with_capacity(data.len());
         for chunk in data.chunks(64) {
             if chunk.len() >= 2 && chunk[0] & 0x01 == 1 && chunk[1] & 0x40 != 0 {
                 clean.extend_from_slice(&chunk[2..]);
@@ -448,8 +455,12 @@ impl Default for RealState {
 pub fn real_to_iq(samples: &[i16], st: &mut RealState) -> Vec<u8> {
     const TAPS: usize = 63;
     const MID: usize = (TAPS - 1) / 2;
-    // постоянная времени снятия постоянки: единицы герц при 55 квыб/с
-    const DC_ALPHA: f64 = 0.9995;
+    // Постоянка снимается средним по порции, но вычитается с линейной
+    // интерполяцией от среднего прошлой порции: скачка на границе нет,
+    // поэтому нет и гребёнки боковых полос. Фильтр снизу не нужен —
+    // низкие частоты звука остаются целыми.
+    let n = samples.len() as f64;
+    let mean_now = samples.iter().map(|v| *v as f64).sum::<f64>() / n;
     // медленная подстройка уровня: постоянная времени около двух секунд
     const AGC_ALPHA: f64 = 0.99999;
     const AGC_TARGET: f64 = 8.0;
@@ -474,10 +485,12 @@ pub fn real_to_iq(samples: &[i16], st: &mut RealState) -> Vec<u8> {
     let rate = crate::osa103::SAMPLE_RATE as f64;
     let step = -std::f64::consts::TAU * 0.25; // −rate/4, в радианах на отсчёт
 
-    for &v in samples {
+    let mean_from = st.dc;
+    for (k, &v) in samples.iter().enumerate() {
         let x = v as f64;
-        st.dc = DC_ALPHA * st.dc + (1.0 - DC_ALPHA) * x;
-        let ac = x - st.dc;
+        let t = k as f64 / n;
+        let offset = mean_from + (mean_now - mean_from) * t;
+        let ac = x - offset;
 
         st.hist[st.pos] = ac;
         st.pos = (st.pos + 1) % TAPS;
@@ -505,6 +518,7 @@ pub fn real_to_iq(samples: &[i16], st: &mut RealState) -> Vec<u8> {
         out.extend_from_slice(&si.to_le_bytes());
         out.extend_from_slice(&sq.to_le_bytes());
     }
+    st.dc = mean_now;
     let _ = rate;
     out
 }

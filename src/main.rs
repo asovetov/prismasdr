@@ -1289,6 +1289,15 @@ fn run_osa(
             continue;
         }
         total_bytes += n as u64;
+        // разбор потока прибора: PRISMA_OSA_RAWDUMP=файл сохраняет сырые
+        // посылки USB до снятия служебных байт
+        if let Ok(path) = std::env::var("PRISMA_OSA_RAWDUMP") {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+                let _ = f.write_all(&(n as u32).to_le_bytes());
+                let _ = f.write_all(&raw[..n]);
+            }
+        }
         stream.push_packet(&raw[..n]);
         let samples = stream.drain_samples();
         if samples.is_empty() {
@@ -1392,20 +1401,6 @@ fn run_osa(
         // Кадр прибора — 1024 пары (I, Q), вещественный сигнал на ПЧ: переносим
         // в 0. Окно БПФ — FFT_BINS пар, копим несколько кадров (при 55,0 квыб/с
         // это ~37 мс на 2048 пар).
-        // Временный дамп сырых отсчётов прибора для разбора (PRISMA_OSA_DUMP).
-        if let Ok(path) = std::env::var("PRISMA_OSA_DUMP") {
-            use std::io::Write;
-            let mut f = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&path)
-                .unwrap();
-            let mut bytes = Vec::with_capacity(samples.len() * 2);
-            for v in &samples {
-                bytes.extend_from_slice(&v.to_le_bytes());
-            }
-            let _ = f.write_all(&bytes);
-        }
         // Прибор даёт вещественный сигнал в канале I: Q — шум. Берём I и
         // получаем квадратуру фильтром Гильберта (см. osa_sdr::real_to_iq).
         let mono: Vec<i16> = samples.iter().step_by(2).copied().collect();
