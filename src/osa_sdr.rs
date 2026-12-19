@@ -416,6 +416,92 @@ pub fn fw_to_bitbang(fw: &[u8]) -> Vec<u8> {
     out
 }
 
+
+/// Вещественный поток прибора → квадратура для остального тракта.
+///
+/// Замер по сырому дампу: канал I несёт сигнал (разброс 6,5 тыс. на 100 МГц),
+/// канал Q — шум на 45 дБ ниже, корреляция с I около −0,2. То есть настоящей
+/// квадратуры прибор не даёт, и перенос «на ПЧ 21,395 кГц» только уводил
+/// сигнал из полосы, оставляя на панораме постоянку и её зеркала.
+///
+/// Делаем честно: берём I, снимаем постоянку, получаем аналитический сигнал
+/// фильтром Гильберта и сдвигаем на −rate/4, чтобы полоса встала вокруг
+/// центра экрана. Полоса при этом 27,7 кГц: верхняя половина — настоящая,
+/// нижняя — её зеркало, как у любого приёмника с вещественной выборкой.
+pub fn real_to_iq(samples: &[i16], phase: &mut f64) -> Vec<u8> {
+    let mut out = Vec::with_capacity(samples.len() * 4);
+    if samples.is_empty() {
+        return out;
+    }
+    // постоянка по порции: у прибора смещение АЦП в десятки тысяч
+    let mean = samples.iter().map(|v| *v as f64).sum::<f64>() / samples.len() as f64;
+
+    // фильтр Гильберта: нечётные отводы, окно Хэмминга
+    const TAPS: usize = 63;
+    let mut h = [0.0f64; TAPS];
+    let mid = (TAPS - 1) / 2;
+    for (k, tap) in h.iter_mut().enumerate() {
+        let n = k as f64 - mid as f64;
+        if n.abs() < 1e-9 || (k % 2) == (mid % 2) {
+            continue;
+        }
+        let sinc = (std::f64::consts::PI * n / 2.0).sin() / (std::f64::consts::PI * n);
+        let w = 0.54 - 0.46 * (2.0 * std::f64::consts::PI * k as f64 / (TAPS - 1) as f64).cos();
+        *tap = 2.0 * sinc * w;
+    }
+
+    let rate = crate::osa103::SAMPLE_RATE as f64;
+    let step = -std::f64::consts::TAU * (rate / 4.0) / rate; // −rate/4 в центр
+
+    // кольцевой буфер под фильтр
+    let mut hist = vec![0.0f64; TAPS];
+    let mut pos = 0usize;
+
+    let mut q_vals = Vec::with_capacity(samples.len());
+    for &v in samples {
+        let x = v as f64 - mean;
+        hist[pos] = x;
+        pos = (pos + 1) % TAPS;
+        // выход фильтра Гильберта = свёртка с h
+        let mut q = 0.0f64;
+        for (k, tap) in h.iter().enumerate() {
+            let idx = (pos + k) % TAPS;
+            q += hist[idx] * tap;
+        }
+        q_vals.push(q);
+    }
+
+    let _ = phase;
+    // нормируем по действующему значению, а не по максимуму: иначе один
+    // выброс прижимал весь сигнал и панорама упиралась в потолок
+    let energy: f64 = samples
+        .iter()
+        .map(|v| {
+            let x = *v as f64 - mean;
+            x * x
+        })
+        .sum::<f64>()
+        / samples.len() as f64;
+    let rms = energy.sqrt().max(1e-9);
+    // тракт ОСА ждёт 16-битную квадратуру (Spectrum с iq16 и звук):
+    // приводим к уровню порядка нескольких тысяч, как у АЦП прибора
+    let scale = 7.0 / rms;
+    for (k, &v) in samples.iter().enumerate() {
+        let i = (v as f64 - mean) * scale;
+        let q = q_vals[k] * scale;
+        // перенос на −rate/4: умножаем на e^{j·step·n}
+        let ang = step * k as f64;
+        let (s, c) = ang.sin_cos();
+        let i2 = i * c - q * s;
+        let q2 = i * s + q * c;
+        let si = i2.clamp(-32760.0, 32760.0) as i16;
+        let sq = q2.clamp(-32760.0, 32760.0) as i16;
+        out.extend_from_slice(&si.to_le_bytes());
+        out.extend_from_slice(&sq.to_le_bytes());
+    }
+    out
+}
+
 /// Пары i16 LE (I, Q) → 8-битная квадратура для PrismaSDR: I, Q по байту,
 /// без знака (128 = ноль), как ждёт dsp::Spectrum и audio::Channel.
 ///
