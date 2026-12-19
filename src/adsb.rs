@@ -183,12 +183,16 @@ fn nl(lat: f64) -> f64 {
 
 /// Демодулятор: ищет преамбулы и срезает биты.
 pub struct Demodulator {
+    iq16: bool,
     mag: Vec<f32>,
     noise: f32,
     /// счётчики для проверки: найдено преамбул, прошло чётность, распознано
     pub preambles: u64,
     pub crc_ok: u64,
     pub df17: u64,
+    /// последняя оценка шумового пола и среднего уровня потока — для журнала
+    pub last_noise: f32,
+    pub last_mean: f32,
     even: Option<(Cpr, std::time::Instant)>,
     odd: Option<(Cpr, std::time::Instant)>,
 }
@@ -196,14 +200,22 @@ pub struct Demodulator {
 impl Demodulator {
     pub fn new() -> Self {
         Self {
+            iq16: false,
             mag: Vec::with_capacity(4096),
             noise: 1.0,
             preambles: 0,
             crc_ok: 0,
             df17: 0,
+            last_noise: 0.0,
+            last_mean: 0.0,
             even: None,
             odd: None,
         }
+    }
+
+    /// Входная квадратура 16-битная i16 LE (ОСА103), а не 8-битная (RTL-SDR).
+    pub fn set_iq16(&mut self, iq16: bool) {
+        self.iq16 = iq16;
     }
 
     /// Родная частота приёма: пересчёт к 2 Мвыб/с размывал импульсы и ломал преамбулу.
@@ -215,10 +227,24 @@ impl Demodulator {
         fix: &mut Option<(u32, f64, f64)>,
     ) {
         self.mag.clear();
-        for pair in iq.chunks_exact(2) {
-            let i = pair[0] as f32 - 127.5;
-            let q = pair[1] as f32 - 127.5;
-            self.mag.push((i * i + q * q).sqrt());
+        // 8-битная квадратура RTL-SDR (смещение 127,5) или 16-битная i16 LE
+        // ОСА103; вторая приводится к шкале первой (1/256), пороги одни на обеих.
+        // Ширину задаёт приёмник (`set_iq16`), а не длина буфера: у 8-битного
+        // потока (2 байта на пару) длина тоже бывает нечётной.
+        let iq16 = self.iq16;
+        let k = 1.0 / 256.0;
+        if iq16 {
+            for p in iq.chunks_exact(4) {
+                let i = i16::from_le_bytes([p[0], p[1]]) as f32 * k;
+                let q = i16::from_le_bytes([p[2], p[3]]) as f32 * k;
+                self.mag.push((i * i + q * q).sqrt());
+            }
+        } else {
+            for pair in iq.chunks_exact(2) {
+                let i = pair[0] as f32 - 127.5;
+                let q = pair[1] as f32 - 127.5;
+                self.mag.push((i * i + q * q).sqrt());
+            }
         }
         if self.mag.len() < 128 {
             return;
@@ -231,6 +257,21 @@ impl Demodulator {
         // медиана блока и есть шумовой пол: сглаживание только мешало —
         // на первом блоке оценка была занижена и преамбула не проходила
         self.noise = median;
+        let (mut sum_i, mut sum_q) = (0.0f32, 0.0f32);
+        if iq16 {
+            for p in iq.chunks_exact(4) {
+                sum_i += i16::from_le_bytes([p[0], p[1]]) as f32 * k;
+                sum_q += i16::from_le_bytes([p[2], p[3]]) as f32 * k;
+            }
+        } else {
+            for pair in iq.chunks_exact(2) {
+                sum_i += pair[0] as f32 - 127.5;
+                sum_q += pair[1] as f32 - 127.5;
+            }
+        }
+        let npairs = (self.mag.len()).max(1) as f32;
+        self.last_mean = (sum_i + sum_q) / (2.0 * npairs);
+        self.last_noise = median;
 
         let high = (self.noise * 2.0).max(2.0);
         let mid = (self.noise * 1.35).max(1.6);
@@ -318,9 +359,11 @@ impl Demodulator {
             if df != 17 && df != 18 {
                 continue;
             }
-            // Одиночную ошибку исправляем: на слабом сигнале это разница
-            // между пустой и заполненной таблицей бортов
-            if !checksum_ok(&bits) && !fix_single_bit(&mut bits) {
+            // Только честная чётность. Перебор одного бита давал десятки
+            // ложных «бортов» из шума: на 20 млн кандидатов случайно
+            // сходилось. Реальный борт шлёт кадры пачками, один потерянный
+            // кадр не страшен.
+            if !checksum_ok(&bits) {
                 continue;
             }
             self.crc_ok += 1;
@@ -368,20 +411,6 @@ fn mag_at(mag: &[f32], pos: f64) -> f32 {
     }
     let f = (pos - i as f64) as f32;
     mag[i] * (1.0 - f) + mag[i + 1] * f
-}
-
-/// Проверка чётности по полиному CRC-24 Mode S.
-/// Перебор одного испорченного бита: если после правки чётность сходится,
-/// кадр принимаем. Больше одной ошибки не трогаем, иначе начнём выдумывать.
-fn fix_single_bit(bits: &mut [u8; 14]) -> bool {
-    for b in 0..112 {
-        bits[b / 8] ^= 0x80 >> (b % 8);
-        if checksum_ok(bits) {
-            return true;
-        }
-        bits[b / 8] ^= 0x80 >> (b % 8);
-    }
-    false
 }
 
 fn checksum_ok(bits: &[u8; 14]) -> bool {
@@ -621,4 +650,3 @@ mod tests {
         assert!((lon - 3.91937).abs() < 0.01, "долгота {lon}");
     }
 }
-

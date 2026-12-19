@@ -145,22 +145,33 @@ pub fn decode_frame(frame: &[u8]) -> Option<AprsFrame> {
     })
 }
 
-/// Тоны различаем квадратурной корреляцией за бит: с общей опорой фаза уплывает.
+/// Демодулятор AFSK 1200 бод (Bell 202: 1200 и 2200 Гц).
+///
+/// Четыре перемножителя считают энергию обоих тонов; решение принимается
+/// посередине бита после настоящей границы тона. Граница — момент смены
+/// тона, а не счётчик: на длинной серии единиц смены нет вовсе, и любой
+/// счётчик от смены на ней сбивается. Если смены нет дольше бита, граница
+/// ставится по счётчику (ровно через `samples_per_bit`), а не по шуму.
 pub struct AprsDemod {
     bits: Vec<u8>,
     /// индекс бита, где начинается собранный кадр
     frame_start: Option<usize>,
+    rate: f32,
+    samples_per_bit: usize,
+    /// фазы тон-генераторов 1200 и 2200 Гц
     phase1200: f32,
     phase2200: f32,
-    samples_per_bit: usize,
-    prev_tone: Option<bool>,
-    /// последние отсчёты длиной в бит: по ним считается тон
-    window: std::collections::VecDeque<(f32, f32, f32, f32)>,
-    /// счётчик такта внутри бита
+    /// квадратуры обоих тонов после ФНЧ
+    i1200: f32,
+    q1200: f32,
+    i2200: f32,
+    q2200: f32,
+    /// отсчётов с начала бита
     clock: usize,
-    /// тон предыдущего переданного бита — только для NRZI
-    nrzi_tone: Option<bool>,
-    rate: f32,
+    /// последний устойчивый знак разности энергий (0 — тона ещё не было)
+    last_sign: i8,
+    /// тон предыдущего переданного бита — для NRZI
+    prev_tone: Option<bool>,
 }
 
 impl AprsDemod {
@@ -168,76 +179,93 @@ impl AprsDemod {
         Self {
             bits: Vec::new(),
             frame_start: None,
+            rate,
+            samples_per_bit: (rate / 1200.0).round().max(2.0) as usize,
             phase1200: 0.0,
             phase2200: 0.0,
-            samples_per_bit: (rate / 1200.0).round().max(1.0) as usize,
-            prev_tone: None,
-            window: std::collections::VecDeque::new(),
+            i1200: 0.0,
+            q1200: 0.0,
+            i2200: 0.0,
+            q2200: 0.0,
             clock: 0,
-            nrzi_tone: None,
-            rate,
+            last_sign: 0,
+            prev_tone: None,
         }
     }
 
     pub fn process(&mut self, audio: &[f32], out: &mut Vec<AprsFrame>) {
-        let n = self.samples_per_bit.max(2);
-        let half = (n / 2).max(1);
-        let d1 = std::f32::consts::TAU * 1200.0 / self.rate;
-        let d2 = std::f32::consts::TAU * 2200.0 / self.rate;
+        let tau = std::f32::consts::TAU;
+        let d1200 = tau * 1200.0 / self.rate;
+        let d2200 = tau * 2200.0 / self.rate;
+        // ФНЧ после перемножителей: срез около 900 Гц
+        let k = (1.0 - (-tau * 900.0 / self.rate).exp()).min(0.9);
+        let n = self.samples_per_bit;
+        let half = n / 2;
 
         for &s in audio {
-            // переносим сигнал на оба тона и сглаживаем половиной бита:
-            // так тон виден даже на границе соседних бит
-            let c1 = self.phase1200.cos();
-            let s1 = self.phase1200.sin();
-            let c2 = self.phase2200.cos();
-            let s2 = self.phase2200.sin();
-            self.window.push_back((s * c1, s * s1, s * c2, s * s2));
-            if self.window.len() > half {
-                self.window.pop_front();
+            let (c1, s1) = self.phase1200.sin_cos();
+            let (c2, s2) = self.phase2200.sin_cos();
+            self.i1200 += (s * c1 - self.i1200) * k;
+            self.q1200 += (s * s1 - self.q1200) * k;
+            self.i2200 += (s * c2 - self.i2200) * k;
+            self.q2200 += (s * s2 - self.q2200) * k;
+            self.phase1200 += d1200;
+            if self.phase1200 >= tau {
+                self.phase1200 -= tau;
             }
-            self.phase1200 += d1;
-            if self.phase1200 > std::f32::consts::TAU {
-                self.phase1200 -= std::f32::consts::TAU;
+            self.phase2200 += d2200;
+            if self.phase2200 >= tau {
+                self.phase2200 -= tau;
             }
-            self.phase2200 += d2;
-            if self.phase2200 > std::f32::consts::TAU {
-                self.phase2200 -= std::f32::consts::TAU;
-            }
-            if self.window.len() < half {
+
+            let e1 = self.i1200 * self.i1200 + self.q1200 * self.q1200;
+            let e2 = self.i2200 * self.i2200 + self.q2200 * self.q2200;
+            let diff = e1 - e2;
+            let tone = diff > 0.0; // true — 1200 Гц
+            // гистерезис: слабый шум около нуля не должен рвать такт
+            let sign: i8 = if diff > 0.02 {
+                1
+            } else if diff < -0.02 {
+                -1
+            } else {
+                0
+            };
+
+            if self.last_sign == 0 {
+                // ждём первый устойчивый тон после тишины
+                if sign != 0 {
+                    self.last_sign = sign;
+                    self.clock = 0;
+                }
                 continue;
             }
 
-            let (mut i1, mut q1, mut i2, mut q2) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
-            for &(a, b, c, d) in self.window.iter() {
-                i1 += a;
-                q1 += b;
-                i2 += c;
-                q2 += d;
+            // смена тона — настоящая граница бита: отсчёт начинается заново
+            if sign != 0 && sign != self.last_sign {
+                self.last_sign = sign;
+                self.clock = 0;
+                continue;
             }
-            let tone = i2 * i2 + q2 * q2 > i1 * i1 + q1 * q1;
 
-            // смена тона — граница бита: дальше счёт идёт от середины бита
-            if Some(tone) != self.prev_tone {
-                self.clock = half;
-                self.prev_tone = Some(tone);
-            }
             self.clock += 1;
+            if self.clock == half {
+                // середина бита: здесь тон устойчив, решаем
+                self.push_tone(tone, out);
+            }
             if self.clock >= n {
                 self.clock = 0;
-                self.push_tone(tone, out);
             }
         }
     }
 
     /// NRZI: смена тона — ноль, повтор — единица.
     fn push_tone(&mut self, tone_high: bool, out: &mut Vec<AprsFrame>) {
-        if let Some(prev) = self.nrzi_tone {
+        if let Some(prev) = self.prev_tone {
             let bit = if tone_high == prev { 1 } else { 0 };
             self.bits.push(bit);
             self.on_bit(out);
         }
-        self.nrzi_tone = Some(tone_high);
+        self.prev_tone = Some(tone_high);
     }
 
     fn on_bit(&mut self, out: &mut Vec<AprsFrame>) {
@@ -276,7 +304,8 @@ impl AprsDemod {
     }
 }
 
-/// Снимает вставленные нули после пяти единиц подряд.
+/// Снимает вставленные нули после пяти единиц подряд и собирает байты.
+/// AX.25 передаёт биты младшим вперёд.
 fn unstuff(bits: &[u8]) -> Option<Vec<u8>> {
     let mut clean = Vec::with_capacity(bits.len());
     let mut ones = 0;
@@ -301,8 +330,8 @@ fn unstuff(bits: &[u8]) -> Option<Vec<u8>> {
     let mut bytes = Vec::with_capacity(clean.len() / 8);
     for chunk in clean.chunks(8) {
         let mut v = 0u8;
-        for &b in chunk {
-            v = (v << 1) | b;
+        for (k, &b) in chunk.iter().enumerate() {
+            v |= b << k;
         }
         bytes.push(v);
     }
@@ -317,7 +346,6 @@ mod tests {
     ///   printf 'R1ABC>APRS,WIDE1-1:!5955.00N/03020.00E-Test\n' > /tmp/pkt.txt
     ///   gen_packets -r 48000 -a 80 -o /tmp/aprs-test.wav /tmp/pkt.txt
     #[test]
-    #[ignore = "демодулятор APRS не разбирает звук от direwolf, чинится отдельно"]
     fn decodes_wav_from_direwolf() {
         let Ok(raw) = std::fs::read("/tmp/aprs-test.wav") else {
             eprintln!("wav от direwolf нет, тест пропущен");
@@ -375,7 +403,8 @@ mod tests {
         }
         let mut ones = 0;
         for &b in bytes {
-            for k in (0..8).rev() {
+            // AX.25 передаёт байт младшим битом вперёд
+            for k in 0..8 {
                 let bit = (b >> k) & 1;
                 bits.push(bit);
                 if bit == 1 {

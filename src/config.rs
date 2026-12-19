@@ -261,6 +261,11 @@ impl AppConfig {
             .unwrap_or_else(|_| PathBuf::from(CONFIG_FILE))
     }
 
+    /// Где лежит память о последней частоте слушателя.
+    pub fn tuned_path() -> PathBuf {
+        Self::path().with_extension("tuned")
+    }
+
     pub fn load() -> Self {
         let path = Self::path();
         match std::fs::read_to_string(&path) {
@@ -293,7 +298,8 @@ pub fn validate(cfg: &AppConfig) -> Result<(), String> {
         if rx.name.trim().is_empty() {
             return Err("у приёмника должно быть имя".to_string());
         }
-        if rx.rate_hz < 200_000 || rx.rate_hz > 3_200_000 {
+        // у источника osa (ОСА103) своя фиксированная ставка потока (~55,2 квыб/с): поле не проверяем
+        if rx.backend != "osa" && (rx.rate_hz < 200_000 || rx.rate_hz > 3_200_000) {
             return Err(format!(
                 "частота дискретизации {} вне допустимого 0,2…3,2 Мвыб/с",
                 rx.rate_hz

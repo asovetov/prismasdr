@@ -10,3 +10,13 @@ prismasdr.json
 
 # доска задач разработчика
 tools/todo-board/todo.json
+prismasdr.tuned
+
+# журнал приёма
+logs/
+
+# данные и артефакты проб ОСА
+data/
+decoded.txt
+jt9_wisdom.dat
+timer.out

@@ -9,6 +9,8 @@ pub struct Spectrum {
     buf: Vec<Complex32>,
     smoothed: Vec<f32>,
     scratch: Vec<Complex32>,
+    /// вход — 16-битная квадратура i16 LE (ОСА103), а не 8-битная (RTL-SDR)
+    iq16: bool,
 }
 
 impl Spectrum {
@@ -29,31 +31,61 @@ impl Spectrum {
             buf: vec![Complex32::new(0.0, 0.0); n],
             smoothed: vec![-120.0; n],
             scratch: Vec::new(),
+            iq16: false,
         }
     }
 
-    /// iq — чередование I,Q по байту со знаком (как отдаёт RTL-SDR).
-    pub fn compute(&mut self, iq: &[u8]) -> &[f32] {
-        let pairs = (iq.len() / 2).min(self.n);
+    /// Ширина входного потока задаётся приёмником: по длине буфера не угадать
+    /// (8-битный RTL-SDR на длинном буфере похож на 16-битный).
+    pub fn set_iq16(&mut self, iq16: bool) {
+        self.iq16 = iq16;
+    }
 
+    /// iq — чередование I,Q: по байту без знака со смещением 127,5 (RTL-SDR,
+    /// демо) либо по два байта i16 LE (ОСА103) — по флагу `set_iq16`.
+    pub fn compute(&mut self, iq: &[u8]) -> &[f32] {
         // Постоянная составляющая: у дешёвых свистков и в прямой оцифровке
         // в центре стоит игла на весь экран. Вычитаем среднее по блоку.
-        let mut sum_i = 0.0f32;
-        let mut sum_q = 0.0f32;
-        for i in 0..pairs {
-            sum_i += (iq[i * 2] as f32 - 127.5) / 128.0;
-            sum_q += (iq[i * 2 + 1] as f32 - 127.5) / 128.0;
-        }
-        let (dc_i, dc_q) = if pairs > 0 {
-            (sum_i / pairs as f32, sum_q / pairs as f32)
+        let pairs;
+        if self.iq16 {
+            pairs = (iq.len() / 4).min(self.n);
+            let mut sum_i = 0.0f32;
+            let mut sum_q = 0.0f32;
+            for p in iq[..pairs * 4].chunks_exact(4) {
+                sum_i += i16::from_le_bytes([p[0], p[1]]) as f32;
+                sum_q += i16::from_le_bytes([p[2], p[3]]) as f32;
+            }
+            let (dc_i, dc_q) = (sum_i / pairs as f32, sum_q / pairs as f32);
+            // защита от мусора (несинхронная порция после перезагрузки
+            // прибора): +inf/NaN в логарифме давали -100 дБ или мусорные
+            // значения; NaN/бесконечность обнуляем
+            for (i, p) in iq[..pairs * 4].chunks_exact(4).enumerate() {
+                let mut re = i16::from_le_bytes([p[0], p[1]]) as f32 - dc_i;
+                let mut im = i16::from_le_bytes([p[2], p[3]]) as f32 - dc_q;
+                if !re.is_finite() { re = 0.0; }
+                if !im.is_finite() { im = 0.0; }
+                // шкала та же, что у 8-битного потока: 127,5 единицы на 32768 ЭДС
+                let k = 127.5 / 32768.0;
+                self.buf[i] = Complex32::new(re * k * self.window[i], im * k * self.window[i]);
+            }
         } else {
-            (0.0, 0.0)
-        };
-
-        for i in 0..pairs {
-            let re = (iq[i * 2] as f32 - 127.5) / 128.0 - dc_i;
-            let im = (iq[i * 2 + 1] as f32 - 127.5) / 128.0 - dc_q;
-            self.buf[i] = Complex32::new(re * self.window[i], im * self.window[i]);
+            pairs = (iq.len() / 2).min(self.n);
+            let mut sum_i = 0.0f32;
+            let mut sum_q = 0.0f32;
+            for i in 0..pairs {
+                sum_i += (iq[i * 2] as f32 - 127.5) / 128.0;
+                sum_q += (iq[i * 2 + 1] as f32 - 127.5) / 128.0;
+            }
+            let (dc_i, dc_q) = if pairs > 0 {
+                (sum_i / pairs as f32, sum_q / pairs as f32)
+            } else {
+                (0.0, 0.0)
+            };
+            for i in 0..pairs {
+                let re = (iq[i * 2] as f32 - 127.5) / 128.0 - dc_i;
+                let im = (iq[i * 2 + 1] as f32 - 127.5) / 128.0 - dc_q;
+                self.buf[i] = Complex32::new(re * self.window[i], im * self.window[i]);
+            }
         }
         for i in pairs..self.n {
             self.buf[i] = Complex32::new(0.0, 0.0);
@@ -68,7 +100,13 @@ impl Spectrum {
         for i in 0..self.n {
             let src = (i + half) % self.n;
             let mag = self.buf[src].norm();
-            let db = 20.0 * (mag / self.n as f32).max(1e-9).log10();
+            let mut db = 20.0 * (mag / self.n as f32).max(1e-9).log10();
+            if !db.is_finite() { db = -100.0; }
+            // нижний предел — как в 8-битном тракте: тишина АЦП (~-96 дБ в
+            // шкале 16-бит) не должна упираться в -120 и уходить в -100 при
+            // упаковке; верх не режем — сильные сигналы выше -20 дБ иначе
+            // выглядят как «полка»
+            db = db.clamp(-100.0, 40.0);
             // усреднение: спокойнее картинка, видны слабые сигналы
             self.smoothed[i] = self.smoothed[i] * 0.72 + db * 0.28;
         }

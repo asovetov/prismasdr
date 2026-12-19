@@ -55,12 +55,25 @@ struct Decimator {
     taps: Vec<f32>,
     hist: Vec<f32>,
     pos: usize,
+    /// целый шаг децимации (входных отсчётов на выход)
     step: usize,
-    phase: usize,
+    /// дробный шаг: средний интервал входа на выход (55 200 → 48 000 = 1,15).
+    /// Выход берём на входе, когда накопилась фаза >= step; дробь переносится
+    /// в следующий интервал, в среднем выходит ровно 48 кГц. Полоса фильтра
+    /// при этом режется по ~0,4 от выхода (≈ 19 кГц), а не по 24 кГц:
+    /// без этого всё выше 24 кГц складывается в бин-складки звука.
+    step_f: f32,
+    /// накопленная фаза в единицах входных отсчётов (0..step_f)
+    phase: f32,
 }
 
 impl Decimator {
-    fn new(taps: usize, cutoff_norm: f32, step: usize) -> Self {
+    fn new(taps: usize, cutoff_norm: f32, step_f: f32) -> Self {
+        let frac = (step_f - step_f.round()).abs() > 1e-2;
+        let step = step_f.round().max(1.0) as usize;
+        // дробный шаг: фильтр режет по 0,4 от шага, чтобы не было складок
+        let cut = if frac { cutoff_norm.min(0.4 / step_f) } else { cutoff_norm };
+        let taps = if frac { taps.max(127) } else { taps };
         let mid = (taps as f32 - 1.0) / 2.0;
         let mut h = Vec::with_capacity(taps);
         let mut sum = 0.0;
@@ -68,9 +81,9 @@ impl Decimator {
             let x = i as f32 - mid;
             // sinc с окном Ханна
             let sinc = if x.abs() < 1e-6 {
-                2.0 * cutoff_norm
+                2.0 * cut
             } else {
-                (2.0 * PI * cutoff_norm * x).sin() / (PI * x)
+                (2.0 * PI * cut * x).sin() / (PI * x)
             };
             let w = 0.5 - 0.5 * (2.0 * PI * i as f32 / (taps as f32 - 1.0)).cos();
             let v = sinc * w;
@@ -86,7 +99,8 @@ impl Decimator {
             hist: vec![0.0; taps],
             pos: 0,
             step,
-            phase: 0,
+            step_f: if frac { step_f } else { step as f32 },
+            phase: 0.0,
         }
     }
 
@@ -94,11 +108,13 @@ impl Decimator {
         self.hist[self.pos] = x;
         self.pos = (self.pos + 1) % self.hist.len();
 
-        self.phase += 1;
-        if self.phase < self.step {
+        self.phase += 1.0;
+        if self.phase < self.step_f {
             return None;
         }
-        self.phase = 0;
+        // дробный шаг: вычитаем step_f (перенос дроби в следующий интервал),
+        // целый — просто сброс фазы
+        self.phase -= self.step_f;
 
         let mut acc = 0.0;
         let n = self.hist.len();
@@ -110,19 +126,42 @@ impl Decimator {
     }
 }
 
-/// Ступени деления до 48 кГц: ставка приёма бывает ниже 2,4 Мвыб/с.
-fn decimation_plan(rate: f32) -> (usize, usize) {
-    let factor = (rate / 48_000.0).round().max(4.0) as usize;
-    // ищем делитель, близкий к корню: так фильтры выходят дешевле
-    let mut best = (4usize, (factor / 4).max(1));
-    let mut d = 2usize;
-    while d * d <= factor {
-        if factor % d == 0 {
-            best = (d, factor / d);
-        }
-        d += 1;
+/// Ступени деления до 48 кГц: ставка приёма бывает ниже 2,4 Мвыб/с
+/// (у ОСА103 поток ~55,2 квыб/с).
+///
+/// Для «лестничных» ставок (кратных 48 кГц или почти: 2,4 Мвыб/с, 1,024 и т.п.)
+/// раскладываем округлённый коэффициент на целые множители, как раньше: 50 → (5, 10).
+/// Для потоков вроде 55,2 квыб/с коэффициент не целый — возвращаем дробные
+/// шаги (1, 55,2/48 = 1,15), и обе ступени считают КИХ с дробным выводом.
+fn decimation_plan(rate: f32) -> (f32, f32) {
+    let factor = rate / 48_000.0;
+    // ставка почти звуковая (ОСА103: 55,2–56,5 квыб/с): шаг 1,15…1,18.
+    // Ставим шаг на первую ступень, а вторая — без деления (1,0) и с
+    // полосой на её входе (24 кГц), как у 2,4 Мвыб/с → 240 кГц → 48 кГц.
+    // Раньше дробный шаг стоял во ВТОРОЙ ступени, и cut2 считался от
+    // полосы канала (~2,2 кГц на 48 кГц) — без фильтра-антиалиасинга
+    // выше 24 кГц, и верхняя часть потока ОСА сваливалась в звук (дребезг).
+    if factor <= 4.0 {
+        return (factor.max(1.0), 1.0);
     }
-    best
+    let n = factor.round();
+    if (factor - n).abs() <= 0.01 {
+        let n = n as usize;
+        // ищем делитель, близкий к корню: так фильтры выходят дешевле
+        let mut best = (4usize, (n / 4).max(1));
+        let mut d = 2usize;
+        while d * d <= n {
+            if n % d == 0 {
+                best = (d, n / d);
+            }
+            d += 1;
+        }
+        return (best.0 as f32, best.1 as f32);
+    }
+    // произвольная (дробная) ставка: первая ступень — до ~4–16×, остальное
+    // (тоже дробное) — вторая
+    let s1: f32 = (factor.sqrt().ceil()).clamp(2.0, 16.0);
+    (s1, factor / s1)
 }
 
 pub struct Channel {
@@ -131,11 +170,18 @@ pub struct Channel {
     nco_step: f32,
     nco_phase: f32,
 
-    // две ступени: 2,4 Мвыб/с → 240 кГц → 48 кГц
+    // две ступени: например 2,4 Мвыб/с → 240 кГц → 48 кГц
     stage1_i: Decimator,
     stage1_q: Decimator,
     stage2_i: Decimator,
     stage2_q: Decimator,
+    /// средний шаг первой и второй ступени
+    d1: f32,
+    d2: f32,
+    /// нормализованная полоса первой ступени (для пересборки под новую ставку)
+    c1: f32,
+    /// полоса первой ступени, Гц
+    cut1: f32,
 
     prev_i: f32,
     prev_q: f32,
@@ -146,6 +192,8 @@ pub struct Channel {
     lower_hz: f32,
     upper_hz: f32,
     rate: f32,
+    /// входная квадратура 16-битная (ОСА103), а не 8-битная (RTL-SDR)
+    iq16: bool,
 }
 
 impl Channel {
@@ -153,16 +201,20 @@ impl Channel {
         let band = mode.bandwidth();
         let (d1, d2) = decimation_plan(sample_rate);
 
-        // Полосы фильтров: первая ступень режет по своей новой частоте,
-        // вторая — по полосе канала.
+        // Полосы фильтров: первая ступень — антиалиасинг для своей новой
+        // частоты (для 2,4 МГц → 240 кГц это 40 кГц при Найквисте 120 кГц),
+        // вторая — по полосе канала. Если ступень не прореживает (шаг 1,0),
+        // у неё полоса на её же Найквисте: у ОСА103 (55–56 квыб/с) вторая
+        // ступень — просто Найквист-фильтр 24 кГц, а не «сразу по полосе
+        // канала», иначе верх 24…28 кГц потока сваливался в звук.
         let cut1 = if mode == Mode::Wfm { 110_000.0 } else { 40_000.0 };
         let cut2 = if mode == Mode::Wfm { 16_000.0 } else { band * 0.5 + 1000.0 };
 
-        let nyq1 = sample_rate / (2.0 * d1 as f32);
-        let c1 = (cut1 / nyq1).min(0.92);
+        let nyq1 = sample_rate / (2.0 * d1);
+        let c1 = if d1 <= 1.0 { 0.5 } else { (cut1 / nyq1).min(0.92) };
 
-        let nyq2 = sample_rate / (2.0 * (d1 * d2) as f32);
-        let c2 = (cut2 / nyq2).min(0.92);
+        let nyq2 = sample_rate / (2.0 * (d1 * d2));
+        let c2 = if d2 <= 1.0 { (24_000.0 / nyq2).min(0.5) } else { (cut2 / nyq2).min(0.92) };
 
         Self {
             mode,
@@ -175,6 +227,10 @@ impl Channel {
             stage1_q: Decimator::new(63, c1, d1),
             stage2_i: Decimator::new(127, c2, d2),
             stage2_q: Decimator::new(127, c2, d2),
+            d1,
+            d2,
+            c1,
+            cut1,
             prev_i: 0.0,
             prev_q: 0.0,
             agc: 1.0,
@@ -184,13 +240,62 @@ impl Channel {
             lower_hz: -band / 2.0,
             upper_hz: band / 2.0,
             rate: sample_rate,
+            iq16: false,
         }
     }
 
     pub fn set_offset(&mut self, offset_hz: f32, sample_rate: f32) {
         self.offset_hz = offset_hz;
-        let center = offset_hz + (self.lower_hz + self.upper_hz) / 2.0;
-        self.nco_step = -2.0 * PI * center / sample_rate;
+        self.set_sample_rate(sample_rate);
+    }
+
+    /// Пересчитать канал под реальную частоту потока, не сбрасывая фильтры.
+    /// У ОСА103 ставка плавает на ходу: цифры идут по USB целыми кадрами
+    /// (1024 пары = 18,4 мс), и их приход меняется от 54 000 до 56 000 в/с
+    /// в зависимости от загрузки шины. Если не следить, шкала панорамы
+    /// врёт на %%, а звук то отстаёт, то догоняет (дребезг). Шаги децимации
+    /// при такой точности не меняются — только частоты гетеродинов.
+    pub fn set_sample_rate(&mut self, sample_rate: f32) {
+        if (sample_rate - self.rate).abs() < 0.5 {
+            return;
+        }
+        self.rate = sample_rate;
+        let (d1, d2) = decimation_plan(sample_rate);
+        // плавное изменение ставки: ступени остаются, перестраиваем только
+        // гетеродин (мгновенная пересборка фильтров на каждом шаге рвала бы звук)
+        self.d1 = d1;
+        self.d2 = d2;
+        self.set_nco();
+    }
+
+    /// Мгновенная пересборка ступеней (при скачке ставки, например после старта).
+    pub fn rebuild_stages(&mut self, sample_rate: f32) {
+        self.rate = sample_rate;
+        let (d1, d2) = decimation_plan(sample_rate);
+        self.d1 = d1;
+        self.d2 = d2;
+        self.stage1_i = Decimator::new(63, self.c1, d1);
+        self.stage1_q = Decimator::new(63, self.c1, d1);
+        let nyq2 = self.rate / (2.0 * d1 * d2);
+        let band = self.mode.bandwidth();
+        let cut2 = if self.mode == Mode::Wfm { 16_000.0 } else { band * 0.5 + 1000.0 };
+        let c2 = if d2 <= 1.0 {
+            (24_000.0 / nyq2).min(0.5)
+        } else {
+            (cut2 / nyq2).min(0.92)
+        };
+        self.stage2_i = Decimator::new(127, c2, d2);
+        self.stage2_q = Decimator::new(127, c2, d2);
+        self.set_nco();
+    }
+
+    /// Гетеродин второй ступени: частота задана от входа канала (потока
+    /// приёмника), а переносим уже выход первой ступени, частота которой
+    /// rate / d1. Шаг на входе был бы неверным при d1 != 1.
+    fn set_nco(&mut self) {
+        let center = self.offset_hz + (self.lower_hz + self.upper_hz) / 2.0;
+        let fs1 = self.rate / self.d1.max(1e-3);
+        self.nco_step = -2.0 * PI * center / fs1;
     }
 
     /// Полоса пропускания: нижняя и верхняя границы относительно настройки,
@@ -202,34 +307,60 @@ impl Channel {
         self.upper_hz = upper;
 
         // сигнал переносим так, чтобы середина полосы легла на нулевую частоту
-        let center = self.offset_hz + (lower + upper) / 2.0;
-        self.nco_step = -2.0 * PI * center / self.rate;
+        self.set_nco();
 
-        // вторая ступень режет по половине ширины полосы
+        // вторая ступень режет по половине ширины полосы; если она не
+        // прореживает (ступень 1,0, поток ~55 кГц), остаётся Найквист 24 кГц
         let half = ((upper - lower) / 2.0).max(200.0);
-        let nyq2 = self.rate / (2.0 * self.stage1_step() as f32 * self.stage2_step() as f32);
-        let c2 = (half / nyq2).min(0.92);
+        let nyq2 = self.rate / (2.0 * self.stage1_step() * self.stage2_step());
+        let c2 = if self.stage2_step() <= 1.0 {
+            (24_000.0 / nyq2).min(0.5)
+        } else {
+            (half / nyq2).min(0.92)
+        };
         self.stage2_i = Decimator::new(taps.max(31), c2, self.stage2_step());
         self.stage2_q = Decimator::new(taps.max(31), c2, self.stage2_step());
     }
 
-    fn stage1_step(&self) -> usize {
-        self.stage1_i.step
+    fn stage1_step(&self) -> f32 {
+        self.d1
     }
 
-    fn stage2_step(&self) -> usize {
-        self.stage2_i.step
+    fn stage2_step(&self) -> f32 {
+        self.d2
     }
 
-    /// iq — байты I,Q со знаком. audio — сюда пишется звук.
+    /// Ширина входного потока: `true` — 16-бит i16 LE (ОСА103), `false` —
+    /// 8-бит без знака со смещением 127,5 (RTL-SDR). По длине буфера ширину
+    /// не угадать (квадратура У ОСА103 — 2 пары по 4 байта), так что её
+    /// задаёт приёмник.
+    pub fn set_iq16(&mut self, iq16: bool) {
+        self.iq16 = iq16;
+    }
+
     pub fn process(&mut self, iq: &[u8], audio: &mut Vec<f32>) {
-        for pair in iq.chunks_exact(2) {
-            // RTL-SDR отдаёт беззнаковые отсчёты со смещением 127,5:
-            // читать их как знаковые нельзя, получится мусор вместо сигнала
-            let i = (pair[0] as f32 - 127.5) / 128.0;
-            let q = (pair[1] as f32 - 127.5) / 128.0;
+        let width = if self.iq16 { 4 } else { 2 };
+        for pair in iq.chunks_exact(width) {
+            let (i, q) = if self.iq16 {
+                // ОСА103: i16 LE, знаковая квадратура ±32768
+                (
+                    i16::from_le_bytes([pair[0], pair[1]]) as f32 / 32768.0,
+                    i16::from_le_bytes([pair[2], pair[3]]) as f32 / 32768.0,
+                )
+            } else {
+                // RTL-SDR отдаёт беззнаковые отсчёты со смещением 127,5:
+                // читать их как знаковые нельзя, получится мусор вместо сигнала
+                ((pair[0] as f32 - 127.5) / 128.0, (pair[1] as f32 - 127.5) / 128.0)
+            };
 
-            // перенос на нулевую частоту
+            // первая ступень — на входной частоте: антиалиасинг и децимация
+            // (2,4 Мвыб/с → 240 кГц, а у ОСА103 55,2 квыб/с → те же ~48 кГц)
+            let i1 = self.stage1_i.push(i);
+            let q1 = self.stage1_q.push(q);
+            let (Some(i1), Some(q1)) = (i1, q1) else { continue };
+
+            // перенос на нулевую частоту: шаг гетеродина рассчитан на частоту
+            // выхода первой ступени (rate / d1), там и применяем
             let (s, c) = self.nco_phase.sin_cos();
             self.nco_phase += self.nco_step;
             if self.nco_phase > PI {
@@ -237,17 +368,11 @@ impl Channel {
             } else if self.nco_phase < -PI {
                 self.nco_phase += 2.0 * PI;
             }
-            let mi = i * c - q * s;
-            let mq = i * s + q * c;
+            let mi = i1 * c - q1 * s;
+            let mq = i1 * s + q1 * c;
 
-            // оба фильтра обязаны получить каждый отсчёт: ранний выход по I
-            // съедал четыре отсчёта из пяти в Q
-            let i1 = self.stage1_i.push(mi);
-            let q1 = self.stage1_q.push(mq);
-            let (Some(i1), Some(q1)) = (i1, q1) else { continue };
-
-            let i2 = self.stage2_i.push(i1);
-            let q2 = self.stage2_q.push(q1);
+            let i2 = self.stage2_i.push(mi);
+            let q2 = self.stage2_q.push(mq);
             let (Some(i2), Some(q2)) = (i2, q2) else { continue };
 
             let sample = match self.mode {
@@ -326,6 +451,77 @@ mod tests {
             out.push((((q * 127.0) as i32).clamp(-128, 127) + 128) as u8);
         }
         out
+    }
+
+    /// Поток ОСА103: 16-битный и не кратен 48 кГц (55,2 → 48 = 1,15).
+    /// Проверяем: ровно ~48 000 отсчётов/с, нет провалов (раньше выходы
+    /// терялись на нецелом шаге), тон 1 кГц чистый.
+    /// Дробный шаг: всё выше 24 кГц (складка) должно тихо уходить, а не
+    /// попадать в звук. Тон 27,6 кГц при 55,2 кГц складывается на тех же
+    /// 27,6 → в 48 кГц даёт 24−(27,6−24)=20,4 кГц. Без полосы среза по 0,4
+    /// выхода он был бы в звуке со сравнимой с тоном 1 кГц громкостью.
+    #[test]
+    fn osa_55200_rejects_aliasing_tone() {
+        let rate = 55_200.0f32;
+        let n = (rate * 2.0) as usize;
+        let f_tone = 1_000.0f32;
+        let f_alias = 27_600.0f32;
+        let mut iq = Vec::with_capacity(n * 4);
+        for i in 0..n {
+            let t = i as f32 / rate;
+            let re = ((2.0 * PI * f_tone * t).cos() + (2.0 * PI * f_alias * t).cos()) * 0.25 * 32768.0;
+            let im = ((2.0 * PI * f_tone * t).sin() + (2.0 * PI * f_alias * t).sin()) * 0.25 * 32768.0;
+            iq.extend_from_slice(&(re as i16).to_le_bytes());
+            iq.extend_from_slice(&(im as i16).to_le_bytes());
+        }
+        let mut ch = Channel::new(Mode::Am, 0.0, rate);
+        ch.set_iq16(true);
+        let mut audio = Vec::new();
+        ch.process(&iq, &mut audio);
+        let audio = &audio[audio.len() / 2..];
+        let leak = tone_level(audio, 48_000.0, 20_400.0);
+        let pass = tone_level(audio, 48_000.0, f_tone);
+        assert!(pass > leak * 4.0, "складка не подавлена: {leak} против {pass}");
+    }
+
+    #[test]
+    fn osa_55200_resampled_to_48k_without_drops() {
+        let rate = 55_200.0f32;
+        let n = (rate * 3.0) as usize; // 3 с
+        let mut iq = Vec::with_capacity(n * 4);
+        let mut phase = 0.0f32;
+        let f_tone = 1_500.0f32;
+        let deviation = 3_000.0f32;
+        for i in 0..n {
+            let t = i as f32 / rate;
+            // ЧМ-тон 1,5 кГц, девиация 3 кГц, амплитуда 0.3
+            phase += 2.0 * PI * deviation * (2.0 * PI * f_tone * t).sin() / rate;
+            let re = (phase.cos() * 0.3 * 32768.0) as i16;
+            let im = (phase.sin() * 0.3 * 32768.0) as i16;
+            iq.extend_from_slice(&re.to_le_bytes());
+            iq.extend_from_slice(&im.to_le_bytes());
+        }
+        let mut ch = Channel::new(Mode::Nfm, 0.0, rate);
+        ch.set_iq16(true);
+        let mut audio = Vec::new();
+        // подаём порциями, как приходят кадры USB: по 1536 пар
+        for chunk in iq.chunks(1536 * 4) {
+            ch.process(chunk, &mut audio);
+        }
+        let ratio = audio.len() as f32 / n as f32;
+        assert!((ratio - 48_000.0 / rate).abs() < 2e-3, "выход {} на {} входных: {}", audio.len(), n, ratio);
+        // нет длинных провалов: подряд идущих нулей не больше десятка
+        let mut run = 0usize;
+        let mut max_run = 0usize;
+        for &s in &audio[3000..] {
+            if s == 0.0 { run += 1; max_run = max_run.max(run); } else { run = 0; }
+        }
+        assert!(max_run < 32, "провалы в звуке: подряд {} нулей", max_run);
+        let audio = &audio[audio.len() / 2..];
+        let want = tone_level(audio, 48_000.0, f_tone);
+        let other = tone_level(audio, 48_000.0, 6000.0);
+        assert!(want > other * 3.0, "тон не выделяется: {want} против {other}");
+        assert!(want > 0.05, "тон слишком слабый: {want}");
     }
 
     #[test]

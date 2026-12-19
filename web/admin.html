@@ -4,45 +4,53 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Призма SDR — настройки</title>
+<link rel="stylesheet" href="design-system.css">
+<script src="theme.js"></script>
 <style>
-  :root{
-    --bg:#0b0e12; --panel:#0f141b; --card:#131820; --border:#1e2530;
-    --fg:#e8edf3; --muted:#8b98a8; --accent:#58c7ff; --bad:#f87171; --ok:#4ade80;
-  }
+  /* Токены и шрифты — из design-system.css */
   *{box-sizing:border-box}
   [hidden]{display:none !important}
-  body{margin:0;background:var(--bg);color:var(--fg);
-    font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-  header{display:flex;align-items:center;gap:14px;padding:14px 20px;border-bottom:1px solid var(--border)}
-  .brand{font-weight:700;letter-spacing:.05em}
-  .muted{color:var(--muted)}
-  main{max-width:860px;margin:0 auto;padding:20px}
-  section{border:1px solid var(--border);border-radius:14px;padding:16px 18px;margin-bottom:18px;background:var(--panel)}
-  h2{font-size:15px;margin:0 0 12px;font-weight:600}
+  body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 var(--font)}
+  button,input,select{font:inherit;color:var(--fg)}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  header{display:flex;align-items:center;gap:12px;padding:12px 20px;border-bottom:1px solid var(--border);background:var(--bg)}
+  .brand{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:13px;letter-spacing:.04em}
+  .logo{width:26px;height:26px;border-radius:7px;background:var(--accent);color:var(--on-primary);
+    display:inline-flex;align-items:center;justify-content:center;font:600 13px/1 var(--mono)}
+  .muted{color:var(--muted);font-size:12px}
+  header a{color:var(--muted);text-decoration:none;font-size:13px;padding:6px 10px;border-radius:var(--radius)}
+  header a:hover{color:var(--fg);background:var(--hover)}
+  main{max-width:860px;margin:0 auto;padding:22px 20px 48px}
+  section{border:1px solid var(--border);border-radius:var(--radius-card);padding:18px 20px;margin-bottom:16px;background:var(--panel)}
+  h2{font-size:11px;margin:0 0 14px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
   .row{display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap}
-  .row label{min-width:190px;color:var(--muted)}
+  .row label{min-width:190px;color:var(--fg-dim)}
   input[type=text],input[type=number],select{
-    background:var(--card);border:1px solid var(--border);color:var(--fg);
-    border-radius:8px;padding:7px 10px;font:inherit;min-width:200px}
-  input[type=number]{min-width:150px}
+    background:var(--card);border:1px solid var(--border-strong);
+    border-radius:var(--radius);padding:7px 10px;min-width:200px}
+  input[type=number]{min-width:150px;font-family:var(--mono)}
+  input:focus,select:focus{border-color:var(--accent);outline:none}
   input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent)}
-  button{background:var(--card);border:1px solid var(--border);color:var(--fg);
-    border-radius:9px;padding:8px 16px;cursor:pointer;font:inherit}
-  button.primary{border-color:var(--accent);color:var(--accent)}
+  button{background:var(--card);border:1px solid var(--border-strong);
+    border-radius:var(--radius);padding:8px 16px;cursor:pointer}
+  button:hover{border-color:var(--accent);color:var(--accent)}
+  button.primary{background:var(--primary);border-color:var(--primary);color:var(--on-primary);font-weight:600}
+  button.primary:hover{filter:brightness(1.08);color:var(--on-primary)}
   .hint{color:var(--muted);font-size:12px;margin-top:6px}
   .status{margin-left:auto;font-size:13px}
   .status.bad{color:var(--bad)} .status.good{color:var(--ok)}
-  .rx{border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:14px;background:var(--bg)}
-  .rx h3{margin:0 0 10px;font-size:14px}
+  .rx{border:1px solid var(--border);border-radius:var(--radius-card);padding:14px;margin-bottom:14px;background:var(--raised)}
+  .rx h3{margin:0 0 10px;font-size:14px;font-family:var(--mono)}
   a{color:var(--accent)}
 </style>
 </head>
 <body>
 <header>
-  <span class="brand">Призма</span>
+  <span class="brand"><span class="logo" aria-hidden="true">П</span>Призма SDR</span>
   <span class="muted">настройки сервера</span>
   <span class="status" id="status"></span>
   <span style="margin-left:auto"><a href="/">к приёмнику</a></span>
+  <a href="/journal.html">журнал приёма</a>
 </header>
 
 <main>
@@ -57,15 +65,9 @@
       </select>
     </div>
     <div class="row">
-      <label>Тема оформления</label>
-      <select id="theme">
-        <option value="night">Ночь</option>
-        <option value="coal">Уголь</option>
-        <option value="day">День</option>
-        <option value="copper">Медь</option>
-        <option value="contrast">Контраст</option>
-        <option value="prism">Призма</option>
-      </select>
+      <label>Тема интерфейса</label>
+      <div id="themeSwitch"></div>
+      <span class="hint" style="margin-top:0">запоминается в этом браузере</span>
     </div>
     <div class="row">
       <label>Язык</label>
@@ -132,6 +134,7 @@
 
 <script>
 let state = null;
+prismaTheme.mount('#themeSwitch');
 
 function show(text, bad){
   const el = document.getElementById('status');
@@ -150,6 +153,7 @@ function rxCard(cfg, live, i){
       <select data-k="backend">
         <option value="rtl">RTL-SDR (rtl_sdr)</option>
         <option value="soapy">другой SDR (rx_sdr)</option>
+        <option value="osa">ОСА103 (ExtIO, ~55,2 квыб/с)</option>
       </select></div>
     <div class="row"><label>Драйвер SoapySDR</label>
       <input type="text" data-k="driver" placeholder="driver=airspy" value="${cfg.driver || ''}"></div>
@@ -157,6 +161,7 @@ function rxCard(cfg, live, i){
       <input type="number" data-k="center" value="${Math.round((cfg.center_hz||0)/1000)}"></div>
     <div class="row"><label>Частота дискретизации</label>
       <select data-k="rate">
+        <option value="55200">55,2 квыб/с (ОСА103)</option>
         <option value="2400000">2,4 Мвыб/с</option>
         <option value="1920000">1,92 Мвыб/с</option>
         <option value="1536000">1,536 Мвыб/с</option>
@@ -182,7 +187,8 @@ function rxCard(cfg, live, i){
       `${(live.rate_hz/1e6).toFixed(3)} Мвыб/с, диапазон ` +
       `${(live.freq_min/1e6).toFixed(0)}…${(live.freq_max/1e6).toFixed(0)} МГц` : ''}</div>
   `;
-  div.querySelector('[data-k=rate]').value = String(cfg.rate_hz || 2400000);
+  div.querySelector('[data-k=rate]').value = String(cfg.backend === 'osa' ? 55200 : (cfg.rate_hz || 2400000));
+  if (cfg.backend === 'osa') div.querySelector('[data-k=rate]').disabled = true;
   div.querySelector('[data-k=gain]').value = String(cfg.gain_db ?? -1);
   return div;
 }
@@ -234,7 +240,6 @@ function textToPresets(text){
 
 function fill(){
   document.getElementById('access').value = state.config.access;
-  document.getElementById('theme').value = state.config.theme;
   document.getElementById('language').value = state.config.language;
   document.getElementById('listeners').checked = !!state.config.listeners_can_tune;
   document.getElementById('lat').value = state.config.lat ?? '';
@@ -286,7 +291,7 @@ function collect(){
   const lon = document.getElementById('lon').value;
   return {
     access: document.getElementById('access').value,
-    theme: document.getElementById('theme').value,
+    theme: state.config.theme,
     language: document.getElementById('language').value,
     listeners_can_tune: document.getElementById('listeners').checked,
     lat: lat === '' ? null : parseFloat(lat),

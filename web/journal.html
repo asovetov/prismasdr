@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Призма SDR — журнал приёма</title>
+<link rel="stylesheet" href="design-system.css">
+<script src="theme.js"></script>
+<style>
+  /* Токены, шрифты и радиусы — из design-system.css */
+  *{box-sizing:border-box}
+  [hidden]{display:none !important}
+  body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 var(--font)}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  header{display:flex;align-items:center;gap:10px;padding:12px 22px;border-bottom:1px solid var(--border);
+    background:var(--bg);position:sticky;top:0;z-index:5}
+  .brand{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:13px;letter-spacing:.04em}
+  .logo{width:26px;height:26px;border-radius:7px;background:var(--accent);color:var(--on-primary);
+    display:inline-flex;align-items:center;justify-content:center;font:600 13px/1 var(--mono)}
+  .spacer{margin-left:auto}
+  a.nav{color:var(--muted);text-decoration:none;font-size:13px;padding:6px 11px;border-radius:var(--radius)}
+  a.nav:hover{color:var(--fg);background:var(--hover)}
+  a.nav.on{color:var(--accent);background:var(--accent-soft)}
+  main{max-width:1120px;margin:0 auto;padding:22px 18px 60px}
+  h1{font-size:20px;margin:6px 0 4px;letter-spacing:.01em;font-weight:600}
+  .sub{color:var(--muted);font-size:13px;margin-bottom:18px}
+  code{font-family:var(--mono);font-size:12px;color:var(--fg-dim)}
+  .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px}
+  .tile{background:var(--tile);border:1px solid var(--border);border-radius:var(--radius-card);padding:14px 16px;
+    position:relative;overflow:hidden}
+  .tile b{display:block;font:600 26px/1.2 var(--mono);letter-spacing:-.01em}
+  .tile small{color:var(--muted);font-size:12px}
+  .tile i{position:absolute;right:14px;top:14px;width:8px;height:8px;border-radius:50%;background:var(--accent)}
+  .tile.ft i{background:var(--ok)} .tile.air i{background:var(--warn)} .tile.aprs i{background:var(--info)}
+  .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+  select,input[type=search]{background:var(--card);border:1px solid var(--border-strong);color:var(--fg);
+    border-radius:var(--radius);padding:8px 12px;font:inherit;outline:none}
+  input[type=search]{flex:1;min-width:200px}
+  select:focus,input:focus{border-color:var(--accent)}
+  .chip{background:var(--card);border:1px solid var(--border-strong);color:var(--fg-dim);border-radius:999px;
+    padding:6px 13px;cursor:pointer;font:inherit;font-size:13px}
+  .chip:hover{border-color:var(--accent);color:var(--accent)}
+  .chip.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius-card);overflow:hidden}
+  .day{padding:10px 16px;font-size:11px;color:var(--muted);background:var(--bg);
+    border-bottom:1px solid var(--border);letter-spacing:.06em;text-transform:uppercase;position:sticky;top:var(--hdr,57px);z-index:2}
+  .ev{display:grid;grid-template-columns:78px 74px 1fr auto;gap:12px;align-items:center;
+    padding:10px 16px;border-bottom:1px solid var(--border)}
+  .ev:last-child{border-bottom:none}
+  .ev:hover{background:var(--hover)}
+  .t{font-family:var(--mono);color:var(--muted);font-size:12px}
+  .k{display:inline-block;font-size:11px;font-weight:600;letter-spacing:.05em;padding:2px 8px;border-radius:6px;
+    background:var(--info-bg);color:var(--info-text);border:1px solid var(--border);text-align:center}
+  .k.aircraft{background:var(--warn-bg);color:var(--warn-text)} .k.ft8{background:var(--ok-bg);color:var(--ok-text)}
+  .k.aprs{background:var(--info-bg);color:var(--info-text)} .k.pocsag{background:var(--accent-soft);color:var(--accent)}
+  .id{font-weight:600;margin-right:8px;font-family:var(--mono)}
+  .txt{color:var(--fg-dim);font-size:13px;word-break:break-word}
+  .meta{font-size:11px;color:var(--muted);font-family:var(--mono);text-align:right;white-space:nowrap}
+  .empty{padding:40px 16px;text-align:center;color:var(--muted)}
+  .more{display:block;margin:16px auto 0}
+  .more button{background:var(--card);border:1px solid var(--border-strong);color:var(--fg);border-radius:var(--radius);
+    padding:9px 22px;cursor:pointer;font:inherit}
+  .more button:hover{border-color:var(--accent);color:var(--accent)}
+  .badge{font-size:11px;color:var(--muted);font-family:var(--mono)}
+  @media (max-width:640px){
+    .ev{grid-template-columns:60px 62px 1fr;gap:8px}
+    .ev .meta{display:none}
+    header{gap:8px;padding:10px 14px;flex-wrap:wrap}
+  }
+</style>
+</head>
+<body>
+<header>
+  <span class="brand"><span class="logo" aria-hidden="true">П</span>Призма SDR</span>
+  <a class="nav" href="/">Приём</a>
+  <a class="nav on" href="/journal.html">Журнал</a>
+  <a class="nav" href="/admin.html">Настройки</a>
+  <span class="spacer"></span>
+  <span class="badge" id="updated"></span>
+  <div id="themeSwitch"></div>
+</header>
+<main>
+  <h1>Журнал приёма</h1>
+  <div class="sub">Всё, что поймали декодеры и ADS-B. Хранится по месяцам в <code>logs/</code>.</div>
+
+  <div class="tiles" id="tiles"></div>
+
+  <div class="bar">
+    <select id="month" title="месяц"></select>
+    <button class="chip on" data-kind="all">все</button>
+    <button class="chip" data-kind="ft8">FT8</button>
+    <button class="chip" data-kind="aircraft">борта</button>
+    <button class="chip" data-kind="aprs">APRS</button>
+    <button class="chip" data-kind="pocsag">POCSAG</button>
+    <input type="search" id="q" placeholder="поиск по позывному или тексту…">
+  </div>
+
+  <div class="card" id="list"><div class="empty">загружаю…</div></div>
+  <div class="more" id="more" hidden><button id="moreBtn">показать ещё</button></div>
+</main>
+<script>
+prismaTheme.mount('#themeSwitch');
+document.documentElement.style.setProperty('--hdr', document.querySelector('header').getBoundingClientRect().height + 'px');
+addEventListener('resize', ()=>document.documentElement.style.setProperty('--hdr', document.querySelector('header').getBoundingClientRect().height + 'px'));
+let month = '', kind = 'all', query = '', events = [], limit = 400;
+let months = [];
+
+const fmtT = ts => new Date(ts * 1000).toTimeString().slice(0, 8);
+const fmtD = ts => new Date(ts * 1000).toISOString().slice(0, 10);
+const fmtF = hz => hz >= 1e6 ? (hz / 1e6).toFixed(3) + ' МГц' : (hz / 1e3).toFixed(0) + ' кГц';
+
+async function getMonths(){
+  months = await (await fetch('/api/journal/months')).json();
+  const sel = document.getElementById('month');
+  sel.innerHTML = months.length
+    ? months.map(m => `<option value="${m.month}">${m.month} · ${m.count}</option>`).join('')
+    : `<option value="${new Date().toISOString().slice(0, 7)}">записей пока нет</option>`;
+  month = months[0]?.month || sel.value;
+  sel.value = month;
+  tiles();
+}
+
+function tiles(){
+  const cur = months.find(m => m.month === month);
+  document.getElementById('tiles').innerHTML = `
+    <div class="tile"><i></i><b>${cur ? cur.count : 0}</b><small>событий за ${month}</small></div>
+    <div class="tile ft"><i></i><b>${events.filter(e => e.kind === 'ft8').length}</b><small>FT8 загружено</small></div>
+    <div class="tile air"><i></i><b>${events.filter(e => e.kind === 'aircraft').length}</b><small>бортов загружено</small></div>
+    <div class="tile aprs"><i></i><b>${events.filter(e => e.kind === 'aprs').length}</b><small>APRS загружено</small></div>`;
+}
+
+async function getEvents(reset = true){
+  if (reset) { limit = 400; }
+  const u = `/api/journal?month=${encodeURIComponent(month)}&kind=${encodeURIComponent(kind)}&q=${encodeURIComponent(query)}&limit=${limit}`;
+  const r = await (await fetch(u)).json();
+  events = (r.events || []).filter(e => !(e.kind === 'ft8' && /^\s*(EOF on input file|<DecodeFinished)/.test(e.text || '')));
+  render();
+  tiles();
+}
+
+function render(){
+  const box = document.getElementById('list');
+  if (!events.length){ box.innerHTML = '<div class="empty">за этот месяц и фильтр ничего не найдено</div>'; document.getElementById('more').hidden = true; return; }
+  let html = ''; let lastDay = '';
+  for (const e of events){
+    const day = fmtD(e.ts);
+    if (day !== lastDay){ html += `<div class="day">${day}</div>`; lastDay = day; }
+    const meta = [fmtF(e.freq_hz || 0)];
+    if (e.lat != null) meta.push(e.lat.toFixed(2) + ', ' + e.lon.toFixed(2));
+    if (e.alt_ft != null) meta.push(e.alt_ft + ' фт');
+    if (e.speed_kt != null) meta.push(Math.round(e.speed_kt) + ' уз');
+    let text = e.text ? e.text : '';
+    if (e.kind === 'aircraft' && !text){
+      const bits = [];
+      if (e.alt_ft != null) bits.push(e.alt_ft + ' фт');
+      if (e.speed_kt != null) bits.push(Math.round(e.speed_kt) + ' уз');
+      if (e.heading != null) bits.push(Math.round(e.heading) + '°');
+      if (e.lat != null) bits.push('координаты восстановлены');
+      text = bits.join(' · ') || 'сообщение без данных';
+    }
+    const id = e.id && e.id !== 'ft8' ? `<span class="id">${esc(e.id)}</span>` : '';
+    html += `<div class="ev">
+      <span class="t">${fmtT(e.ts)}</span>
+      <span class="k ${esc(e.kind)}">${esc(e.kind.toUpperCase())}</span>
+      <span>${id}<span class="txt">${esc(text)}</span></span>
+      <span class="meta">${esc(meta.join(' · '))}</span>
+    </div>`;
+  }
+  box.innerHTML = html;
+  document.getElementById('more').hidden = events.length < limit;
+}
+
+function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+document.getElementById('month').addEventListener('change', e => { month = e.target.value; getEvents(); });
+document.getElementById('q').addEventListener('input', e => { query = e.target.value.trim(); clearTimeout(window._qt); window._qt = setTimeout(() => getEvents(), 250); });
+document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => {
+  document.querySelectorAll('.chip').forEach(x => x.classList.remove('on'));
+  c.classList.add('on'); kind = c.dataset.kind; getEvents();
+}));
+document.getElementById('moreBtn').addEventListener('click', () => { limit += 400; getEvents(false); });
+
+// автообновление раз в 30 секунд: живёт на свежих событиях
+setInterval(() => { if (month) getEvents(false).catch(()=>{}); }, 30000);
+
+getMonths().then(() => getEvents()).catch(e => {
+  document.getElementById('list').innerHTML = '<div class="empty">не удалось загрузить журнал</div>';
+});
+</script>
+</body>
+</html>

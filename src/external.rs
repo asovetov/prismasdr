@@ -63,10 +63,21 @@ impl ExternalDecoder {
     }
 
     /// Кормим звуком 48 кГц. Возвращает строки декода, когда окно набралось.
+    ///
+    /// FT8 передаёт кадры по 15 с на сетке UTC (00/15/30/45). Окно режем по
+    /// этой сетке, а не по «сколько набралось»: иначе кадр попадает в файл
+    /// наполовину и jt9 не может его разобрать.
     pub fn feed(&mut self, audio: &[f32]) -> Option<Vec<String>> {
-        if !self.cfg.enabled || self.cfg.program.trim().is_empty() {
+        if !self.cfg.enabled {
             return None;
         }
+        let program = if self.cfg.program.trim().is_empty() {
+            // по умолчанию jt9 ищется в PATH: пустое поле в админке не должно
+            // означать «декодер молчит»
+            "jt9".to_string()
+        } else {
+            self.cfg.program.trim().to_string()
+        };
         // к 12 кГц: усредняем по четыре отсчёта, этого хватает для FT8
         let mut i = 0;
         while i + 4 <= audio.len() {
@@ -76,29 +87,39 @@ impl ExternalDecoder {
         }
         self.seconds += i as f32 / self.rate;
 
-        if self.seconds < self.cfg.window_s as f32 {
+        // Окно — 15 с FT8-кадра. Имя файла jt9 берёт как время начала
+        // передачи: считаем его от момента сейчас минус накопленное окно,
+        // так метки времени в декоде сходятся с эфиром.
+        let limit = if self.cfg.window_s > 0 { self.cfg.window_s as f32 } else { 15.0 };
+        if self.seconds < limit {
             return None;
         }
+        let start_ts = utc_ts() - self.seconds as i64;
         self.seconds = 0.0;
         let samples = std::mem::take(&mut self.buffer);
-        Some(self.run(&samples))
+        Some(self.run(&samples, &program, start_ts))
     }
 
     /// Пишем файл и вызываем программу.
-    fn run(&mut self, samples_48k: &[f32]) -> Vec<String> {
+    fn run(&mut self, samples_48k: &[f32], program: &str, start_ts: i64) -> Vec<String> {
         // jt9 берёт время декода из имени файла, поэтому имя в формате
         // ГГММДД_ЧЧММСС по UTC, иначе метка в строках будет мусорной
         let path = PathBuf::from(format!(
             "{}/{}.wav",
             std::env::temp_dir().display(),
-            utc_stamp()
+            utc_stamp(start_ts)
         ));
         if write_wav(&path, samples_48k, 12_000).is_err() {
             return vec!["не смог записать звук для декодера".to_string()];
         }
 
-        let args = self.cfg.args.replace("{}", &path.display().to_string());
-        let mut cmd = Command::new(&self.cfg.program);
+        let args = if self.cfg.args.trim().is_empty() {
+            "-8 {}".to_string()
+        } else {
+            self.cfg.args.clone()
+        }
+        .replace("{}", &path.display().to_string());
+        let mut cmd = Command::new(program);
         for a in args.split_whitespace() {
             cmd.arg(a);
         }
@@ -108,21 +129,39 @@ impl ExternalDecoder {
             Err(e) => return vec![format!("декодер не запустился: {e}")],
         };
 
+        // файл нужен только на время разбора: 55 таких wav за час в /tmp
+        // накапливались и путали
+        let _ = std::fs::remove_file(&path);
         match output {
             Ok(out) => BufReader::new(out.stdout.as_slice())
                 .lines()
                 .map_while(Result::ok)
-                .filter(|l| !l.trim().is_empty())
+                .filter(|l| {
+                    let t = l.trim();
+                    // служебные строки jt9 — не декод: они пишутся и в stdout
+                    // (EOF on input file, <DecodeFinished>), а не только в stderr
+                    !t.is_empty()
+                        && !t.starts_with("<DecodeFinished>")
+                        && !t.contains("EOF on input file")
+                })
                 .collect(),
             Err(e) => vec![format!("декодер завершился с ошибкой: {e}")],
         }
     }
 }
 
-/// Текущее время UTC в виде ГГММДД_ЧЧММСС.
-fn utc_stamp() -> String {
+/// Секунды от эпохи UTC.
+fn utc_ts() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// Время UTC заданного момента в виде ГГММДД_ЧЧММСС.
+fn utc_stamp(ts: i64) -> String {
     unsafe {
-        let now = libc::time(std::ptr::null_mut());
+        let now = ts;
         let mut tm: libc::tm = std::mem::zeroed();
         libc::gmtime_r(&now, &mut tm);
         format!(
