@@ -4,45 +4,64 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Призма SDR</title>
+<link rel="stylesheet" href="design-system.css">
+<script src="theme.js"></script>
 <style>
-  :root{
-    --bg:#0b0e12; --panel:#0f141b; --card:#131820; --border:#1e2530;
-    --fg:#e8edf3; --muted:#8b98a8; --accent:#58c7ff;
-  }
+  /* Токены, шрифты и радиусы приходят из design-system.css (перенос из vna-lab).
+     Здесь — только раскладка страницы; hex-цветов в правилах нет. */
   *{box-sizing:border-box}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   /* без этого панель бортов перекрывает водопад, потому что display:flex
      сильнее атрибута hidden */
   [hidden]{display:none !important}
   html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);
-    font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+    font:14px/1.45 var(--font);overflow:hidden;-webkit-font-smoothing:antialiased}
+  button,select,input{font:inherit;color:var(--fg)}
   .app{display:flex;flex-direction:column;height:100%}
-  header{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--border)}
-  .brand{font-weight:700;letter-spacing:.05em}
-  .freq{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:24px;font-weight:600}
-  .mode{color:var(--accent);font-weight:600;letter-spacing:.08em}
+
+  /* ── шапка (как верхняя панель «Стола»: бейдж-лого, пилюли, переключатели, основная кнопка) */
+  header{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--border);
+    background:var(--bg)}
+  .brand{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:13px;letter-spacing:.04em}
+  .logo{width:26px;height:26px;border-radius:7px;background:var(--accent);color:var(--on-primary);
+    display:inline-flex;align-items:center;justify-content:center;font:600 13px/1 var(--mono)}
+  .freq{font-family:var(--mono);font-size:24px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+  .mode{color:var(--accent);font-weight:600;font-size:12px;letter-spacing:.08em;
+    padding:3px 9px;border-radius:999px;background:var(--accent-soft)}
   .spacer{margin-left:auto}
   .state{color:var(--muted);font-size:12px}
-  .state.bad{color:#f87171}
-  .head-btn{background:var(--card);border:1px solid var(--border);color:var(--fg);
-    border-radius:8px;padding:5px 12px;cursor:pointer;font:inherit}
+  .state.bad{color:var(--bad)}
+  .head-btn{background:var(--card);border:1px solid var(--border-strong);color:var(--fg);
+    border-radius:var(--radius);padding:6px 12px;cursor:pointer;font-size:13px;text-decoration:none;
+    display:inline-flex;align-items:center;transition:background .12s,border-color .12s,color .12s}
+  .head-btn:hover{border-color:var(--accent);color:var(--accent)}
+  .head-btn[aria-pressed="true"]{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
+
   main{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
   canvas{display:block;width:100%}
   #spectrum{height:110px;flex:none}
   #water{flex:1;min-height:0;cursor:crosshair}
-  footer{display:flex;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid var(--border);font-size:12px;color:var(--muted)}
+  footer{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 16px;
+    border-top:1px solid var(--border);font-size:12px;color:var(--muted);background:var(--bg)}
   input[type=range]{width:140px;accent-color:var(--accent)}
   .tune{display:flex;align-items:center;gap:6px}
-  .tune input{width:150px;background:var(--card);border:1px solid var(--border);color:var(--fg);
-    border-radius:8px;padding:5px 8px;font:inherit}
-  .tune button,footer button,footer select{background:var(--card);border:1px solid var(--border);
-    color:var(--fg);border-radius:8px;padding:5px 10px;cursor:pointer;font:inherit}
-  footer select{padding:5px 6px}
-  #audioBtn.on{border-color:var(--accent);color:var(--accent)}
+  .tune input{width:150px;background:var(--card);border:1px solid var(--border-strong);color:var(--fg);
+    border-radius:var(--radius);padding:6px 9px;font-family:var(--mono);font-size:13px}
+  .tune input::placeholder{color:var(--faint);font-family:var(--font)}
+  .tune input:focus,.dec-controls input:focus,.dec-controls select:focus,footer select:focus{outline:none;border-color:var(--accent)}
+  .tune button,footer button,footer select{background:var(--card);border:1px solid var(--border-strong);
+    color:var(--fg);border-radius:var(--radius);padding:6px 11px;cursor:pointer;font-size:13px}
+  .tune button{background:var(--primary);color:var(--on-primary);border-color:var(--primary);font-weight:600}
+  .tune button:hover{filter:brightness(1.08)}
+  footer button:hover{border-color:var(--accent);color:var(--accent)}
+  footer select{padding:6px 7px}
+  #audioBtn.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+  #gainVal{font-family:var(--mono);color:var(--fg-dim)}
   .msg{color:var(--muted);font-size:12px;margin-left:auto;max-width:46%;text-align:right}
-  .msg.bad{color:#f87171}
+  .msg.bad{color:var(--bad)}
   /* на широком экране кнопки переносятся и полоса прокрутки не нужна;
      на узком лента едет колесом, полоса скрыта, чтобы не лезла в оформление */
-  .presets{display:flex;flex-wrap:wrap;gap:6px;padding:6px 12px 4px}
+  .presets{display:flex;flex-wrap:wrap;gap:6px;padding:6px 16px 4px}
   @media (max-width:820px){
     .presets{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none}
     .presets::-webkit-scrollbar{display:none}
@@ -61,93 +80,177 @@
     /* палец, а не мышка: кнопки крупнее, подписи переносятся */
     header button, footer button, footer select, .presets button{
       min-height:34px;font-size:13px;padding:6px 10px}
+    .tune button{min-height:34px}
     .tune label, footer span{white-space:normal}
     /* лента едет вбок: тонкая полоса в цвет рамки показывает, что есть ещё */
-    .presets{scrollbar-width:thin;scrollbar-color:var(--border) transparent;
+    .presets{scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent;
       scroll-snap-type:x proximity}
     .presets::-webkit-scrollbar{display:block;height:5px}
     .presets::-webkit-scrollbar-track{background:transparent}
-    .presets::-webkit-scrollbar-thumb{background:var(--border);border-radius:999px}
+    .presets::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:999px}
     .presets button{scroll-snap-align:start}
   }
 
-  .presets button{background:var(--card);border:1px solid var(--border);color:var(--fg);
-    border-radius:8px;padding:4px 9px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
+  .presets button{background:var(--card);border:1px solid var(--border);color:var(--fg-dim);
+    border-radius:999px;padding:4px 12px;font-size:12px;cursor:pointer;white-space:nowrap;transition:border-color .12s,color .12s}
   .presets button:hover{border-color:var(--accent);color:var(--accent)}
-  .presets button.on{border-color:var(--accent);color:var(--accent)}
+  .presets button.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
   .band{position:relative;border-top:1px solid var(--border);background:var(--panel)}
   #band{height:52px;cursor:ew-resize}
 
   /* лента приёмников: у каждого свой живой мини-водопад */
-  .float{position:fixed;z-index:20;background:var(--panel);border:1px solid var(--border);
-    border-radius:12px;box-shadow:0 18px 44px rgba(0,0,0,.55);display:flex;
+  .float{position:fixed;z-index:20;background:var(--panel);border:1px solid var(--border-strong);
+    border-radius:var(--radius-card);box-shadow:var(--shadow);display:flex;
     flex-direction:column;overflow:hidden;min-width:320px;min-height:180px}
   .float .dec-head,.float .air-head{cursor:move;user-select:none;flex:none}
   .grip{position:absolute;right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;
-    background:linear-gradient(135deg,transparent 50%,var(--border) 50%);border-radius:0 0 11px 0}
+    background:linear-gradient(135deg,transparent 50%,var(--border-strong) 50%);border-radius:0 0 11px 0}
   .dec-panel{display:flex;flex-direction:column}
   .dec-head{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border);font-size:13px}
-  .dec-head button,.dec-controls button{background:var(--card);border:1px solid var(--border);
-    color:var(--fg);border-radius:8px;padding:5px 10px;cursor:pointer;font:inherit}
+  .dec-head button,.dec-controls button{background:var(--card);border:1px solid var(--border-strong);
+    color:var(--fg);border-radius:var(--radius);padding:5px 10px;cursor:pointer;font-size:13px}
+  .dec-head button:hover,.dec-controls button:hover{border-color:var(--accent);color:var(--accent)}
   .dec-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;
     border-bottom:1px solid var(--border);font-size:12px}
-  .dec-controls input{width:80px;background:var(--card);border:1px solid var(--border);
-    color:var(--fg);border-radius:8px;padding:4px 6px;font:inherit}
-  .dec-controls select{background:var(--card);border:1px solid var(--border);color:var(--fg);
-    border-radius:8px;padding:4px 6px;font:inherit}
-  .dec-controls .sep{width:1px;height:20px;background:var(--border)}
+  .dec-controls input{width:80px;background:var(--card);border:1px solid var(--border-strong);
+    color:var(--fg);border-radius:var(--radius);padding:4px 6px;font-family:var(--mono);font-size:12px}
+  .dec-controls select{background:var(--card);border:1px solid var(--border-strong);color:var(--fg);
+    border-radius:var(--radius);padding:4px 6px}
+  .dec-controls .sep{width:1px;height:20px;background:var(--border-strong)}
   .dec-controls .lbl{color:var(--muted)}
-  .dec-toggle.on{border-color:var(--accent);color:var(--accent)}
-  .dec-log{overflow:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+  .dec-toggle.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+  .dec-log{overflow:auto;font-family:var(--mono);font-size:12px;color:var(--fg-dim)}
   .dec-log .line{padding:4px 12px;border-bottom:1px solid var(--border);white-space:pre-wrap}
-  .dec-log .t{color:var(--muted)}
+  .dec-log .t{color:var(--faint)}
   .dec-log .k{color:var(--accent)}
-  .dec-empty{color:var(--muted);padding:10px 12px}
+  .dec-empty{color:var(--muted);padding:10px 12px;font-family:var(--font)}
   .dec-hint{padding:6px 12px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border)}
   .dec-badge{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--muted)}
-  .dec-badge.on{color:var(--accent)}
+  .dec-badge.on{color:var(--ok-text)}
   .dec-badge i{width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block}
   .air{background:var(--bg);display:flex;flex-direction:column}
   .air-head{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border);font-size:13px}
-  .air-head select{background:var(--card);border:1px solid var(--border);color:var(--fg);
-    border-radius:8px;padding:3px 6px;font:inherit;font-size:12px;cursor:pointer}
-  .air-head button{background:var(--card);border:1px solid var(--border);color:var(--fg);
-    border-radius:8px;padding:4px 10px;cursor:pointer;font:inherit}
+  .air-head select{background:var(--card);border:1px solid var(--border-strong);color:var(--fg);
+    border-radius:var(--radius);padding:3px 6px;font-size:12px;cursor:pointer}
+  .air-head button{background:var(--card);border:1px solid var(--border-strong);color:var(--fg);
+    border-radius:var(--radius);padding:4px 10px;cursor:pointer;font-size:13px}
+  .air-head button:hover{border-color:var(--accent);color:var(--accent)}
   /* Проценты от родителя схлопывались в полоску: родитель тянется по содержимому */
-  #map{flex:1 1 auto;min-height:120px;display:block;cursor:grab;background:#070a0e}
+  #map{flex:1 1 auto;min-height:120px;display:block;cursor:grab;background:var(--bg)}
   .air-table{flex:0 1 45%;min-height:0;overflow:auto}
   .air-table table{width:100%;border-collapse:collapse;font-size:12px}
   .air-table th,.air-table td{text-align:left;padding:5px 10px;border-bottom:1px solid var(--border)}
   .air-table th{color:var(--muted);font-weight:500;position:sticky;top:0;background:var(--panel)}
-  .air-table td.num{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-  .strip{display:flex;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border);overflow-x:auto;
-    background:var(--panel);scrollbar-width:thin;scrollbar-color:var(--border) transparent}
+  .air-table td.num{font-family:var(--mono)}
+  .strip{display:flex;gap:8px;padding:8px 16px;border-bottom:1px solid var(--border);overflow-x:auto;
+    background:var(--panel);scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}
   .strip::-webkit-scrollbar{height:5px}
   .strip::-webkit-scrollbar-track{background:transparent}
-  .strip::-webkit-scrollbar-thumb{background:var(--border);border-radius:999px}
+  .strip::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:999px}
   .strip::-webkit-scrollbar-thumb:hover{background:var(--accent)}
-  .sitem{border:1px solid var(--border);border-radius:10px;padding:6px 7px;min-width:132px;
-    cursor:pointer;background:var(--bg);opacity:.82}
-  .sitem.on{opacity:1;border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}
+  .sitem{border:1px solid var(--border);border-radius:var(--radius);padding:6px 7px;min-width:132px;
+    cursor:pointer;background:var(--bg);opacity:.75;transition:border-color .12s,opacity .12s}
+  .sitem:hover{opacity:1;border-color:var(--border-strong)}
+  .sitem.on{opacity:1;border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
   .sitem .st{display:flex;align-items:center;gap:5px;font-size:12px;margin-bottom:5px;white-space:nowrap}
   .sitem.on .st{color:var(--accent)}
-  .sitem .fq{margin-left:auto;color:var(--muted);font-family:ui-monospace,monospace;font-size:11px}
-  .sitem canvas{height:38px;border-radius:6px;background:#05070a}
+  .sitem .fq{margin-left:auto;color:var(--muted);font-family:var(--mono);font-size:11px}
+  .sitem canvas{height:28px;border-radius:6px;background:var(--panel);border:1px solid var(--border)}
+
+  /* переключатели в шапке: общая форма — сегмент с рамкой */
+  .seg{display:flex;border:1px solid var(--border-strong);border-radius:var(--radius);overflow:hidden;background:var(--card)}
+  .seg button{background:transparent;border:0;border-radius:0;color:var(--muted);font-size:12px;
+    padding:6px 11px;cursor:pointer}
+  .seg button+button{border-left:1px solid var(--border-strong)}
+  .seg button:hover:not(.on){color:var(--fg)}
+  .seg button.on{background:var(--primary);color:var(--on-primary);font-weight:600}
+
+  /* ---- Вариант B: «Дэшборд» ----
+     Сделан в духе «Стола» из vna-lab: стеклянного нерезкого нет, на фоне --bg
+     стоят карточки с радиусом 12, частота — крупным моно. */
+  #freqHero{display:none}
+  #dashRow{display:none}
+  .app.layout-b header .brand{display:none}
+  /* на широком экране переключатель темы — у правого края, на узком остаётся в общем ряду */
+  @media (min-width:900px){ .app.layout-b header #themeSwitch{margin-left:auto} }
+  .app.layout-b #freqHero{display:inline}
+  .app.layout-b #dashRow{display:flex}
+  .app.layout-b header{flex-wrap:wrap;background:transparent;border-bottom:0;padding:14px 18px 4px;gap:10px}
+  .app.layout-b header .brand{font-size:12px}
+  .app.layout-b header .freq,.app.layout-b header #freq,.app.layout-b header .mode,
+  .app.layout-b header #state,.app.layout-b header #rate{display:none}
+  .app.layout-b #dashRow{align-items:baseline;gap:12px;padding:0 18px 12px;flex-wrap:wrap}
+  .app.layout-b #dashRow .freq{font:600 40px/1 var(--mono);letter-spacing:-.02em}
+  .app.layout-b #dashRow .mode{font-size:12px}
+  .app.layout-b #dashRow .state{font-size:12px}
+  .app.layout-b #dashRow .spacer{margin-left:auto}
+  .app.layout-b main{margin:0 18px;border:1px solid var(--border);border-radius:var(--radius-card);overflow:hidden;
+    position:relative;background:var(--panel)}
+  .app.layout-b .band{margin:10px 18px 0;border:1px solid var(--border);border-radius:var(--radius-card);overflow:hidden;background:var(--panel)}
+  .app.layout-b .presets{padding:8px 18px 0}
+  .app.layout-b footer{margin-left:18px;margin-right:18px;border:1px solid var(--border);border-bottom:0;
+    border-radius:var(--radius-card) var(--radius-card) 0 0;background:var(--panel)}
+  .app.layout-b #strip{margin:0 18px;border:1px solid var(--border);border-radius:var(--radius-card);border-top:0;border-radius:0 0 var(--radius-card) var(--radius-card)}
+  /* плитки дэшборда */
+  .dash{display:none}
+  .app.layout-b .dash{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:10px 18px 12px}
+  .dash .tile{background:var(--tile);border:1px solid var(--border);border-radius:var(--radius-card);padding:11px 14px;
+    min-width:0;cursor:pointer;text-align:left;color:var(--fg);transition:border-color .12s}
+  .dash .tile:hover{border-color:var(--accent)}
+  .dash .tile h4{margin:0 0 6px;font-size:11px;color:var(--muted);font-weight:600;letter-spacing:.06em;
+    text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .dash .tile b{display:block;font:600 20px/1.1 var(--mono);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .dash .tile small{display:block;color:var(--muted);font-size:11px;margin-top:4px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  @media (max-width:900px){
+    .app.layout-b .dash{grid-template-columns:repeat(2,1fr)}
+    .app.layout-b #dashRow .freq{font-size:30px}
+  }
+  @media (max-width:640px){
+    .app.layout-b main,.app.layout-b .band,.app.layout-b #strip{margin-left:8px;margin-right:8px}
+    .app.layout-b .presets{padding-left:10px;padding-right:10px}
+    .app.layout-b footer{margin-left:8px;margin-right:8px}
+    .app.layout-b .dash{padding:8px 10px 10px;gap:8px}
+    .app.layout-b #strip{display:flex}
+    .app.layout-b .dash .tile{padding:8px 10px}
+    .app.layout-b .dash .tile b{font-size:15px}
+    .app.layout-b .dash .tile h4{font-size:10px}
+    .app.layout-b .dash .tile small{font-size:10px}
+    .app.layout-b header{padding:8px 10px 2px}
+    .app.layout-b #dashRow{padding:0 10px 10px}
+    .app.layout-b #dashRow .freq{font-size:26px}
+    .seg button{padding:6px 8px;font-size:11px}
+  }
 </style>
 </head>
 <body>
 <div class="app">
   <header>
-    <span class="brand">Призма</span>
+    <span class="brand"><span class="logo" aria-hidden="true">П</span>Призма SDR</span>
     <span class="freq" id="freq">—</span>
     <span class="mode" id="modeLabel">USB</span>
     <span class="state" id="state">подключение…</span>
     <button id="decBtn" class="head-btn">декодеры</button>
     <button id="airBtn" class="head-btn">ADS-B</button>
+    <a id="journalBtn" class="head-btn" href="/journal.html" title="журнал приёма">журнал</a>
     <span class="spacer"></span>
     <span class="state" id="rate"></span>
     <span class="dec-badge" id="decChips"></span>
+    <div class="seg" role="group" aria-label="Вид: пульт или Стол" title="вид: пульт или Стол">
+      <button id="dsA" data-d="a">пульт</button>
+      <button id="dsB" data-d="b">Стол</button>
+    </div>
+    <div id="themeSwitch"></div>
   </header>
+
+  <div id="dashRow">
+    <span class="freq" id="freqHero">—</span>
+    <span class="mode" id="modeLabelB">USB</span>
+    <span class="state" id="stateB">подключение…</span>
+    <span class="spacer"></span>
+    <span class="state" id="rateB"></span>
+  </div>
 
   <div class="dec-panel float" id="decPanel" hidden>
     <div class="dec-head">
@@ -160,17 +263,6 @@
       <button class="dec-toggle" data-dec="aprs">APRS</button>
       <button class="dec-toggle" data-dec="pocsag">POCSAG</button>
       <button class="dec-toggle" data-dec="ft8">FT8</button>
-      <span class="sep"></span>
-      <span class="lbl">полоса</span>
-      <input id="bwLow" type="number" value="-1200" step="100" title="нижняя граница, Гц">
-      <span class="lbl">…</span>
-      <input id="bwHigh" type="number" value="1200" step="100" title="верхняя граница, Гц">
-      <span class="lbl">Гц</span>
-      <select id="slope">
-        <option value="63">мягкий спад</option>
-        <option value="127" selected>обычный</option>
-        <option value="255">крутой спад</option>
-      </select>
     </div>
     <div class="dec-hint">Декодеры работают, пока открыта эта вкладка, даже если окно закрыто.</div>
     <div class="dec-log" id="decLog"><div class="dec-empty">пока ничего не поймано</div></div>
@@ -206,6 +298,21 @@
     </div>
   </main>
 
+  <div class="dash" id="dash">
+    <button class="tile" id="tileDecoders" title="открыть декодеры">
+      <h4>декодеры</h4><b id="tileDecNow">все выключены</b><small id="tileDecSub">—</small>
+    </button>
+    <button class="tile" id="tileAircraft" title="открыть борта ADS-B">
+      <h4>борта ADS-B</h4><b id="tileAirNow">0</b><small id="tileAirSub">пока никого</small>
+    </button>
+    <button class="tile" id="tileJournal" title="открыть журнал">
+      <h4>журнал за сегодня</h4><b id="tileJNow">—</b><small id="tileJSub">—</small>
+    </button>
+    <button class="tile" id="tileBand" title="настройки приёма">
+      <h4>полоса</h4><b id="tileBandNow">2.4 кГц</b><small id="tileBandSub">—</small>
+    </button>
+  </div>
+
   <div class="band">
     <canvas id="band"></canvas>
   </div>
@@ -221,6 +328,17 @@
     <select id="modeSel">
       <option>USB</option><option>LSB</option><option>AM</option>
       <option>NFM</option><option>WFM</option><option>CW</option>
+    </select>
+    <span class="lbl">полоса</span>
+    <input id="bwLow" type="number" value="-1200" step="100" title="нижняя граница, Гц">
+    <span class="lbl">…</span>
+    <input id="bwHigh" type="number" value="1200" step="100" title="верхняя граница, Гц">
+    <span class="lbl">Гц</span>
+    <span class="lbl">спад</span>
+    <select id="slope" title="крутизна спада фильтра">
+      <option value="63">мягкий</option>
+      <option value="127" selected>обычный</option>
+      <option value="255">крутой</option>
     </select>
     <span>уровень</span>
     <input id="level" type="range" min="-30" max="30" value="0" step="1">
@@ -338,13 +456,46 @@ function measureLevels(spec){
   levelHi = noise + 38 + levelShift;
 }
 
+// Цветовая шкала водопада: вири́дис (тёмно-фиолетовый → бирюзовый → жёлтый).
+// В отличие от старой красно-зелёной ей удобнее читать слабые сигналы:
+// шум остаётся тёмным фоном, а громкий сигнал становится ярким, а не критично-красным.
+const WATER_LUT = (() => {
+  const stops = [
+    [0.00, [8, 4, 22]],
+    [0.18, [25, 18, 70]],
+    [0.38, [24, 76, 130]],
+    [0.58, [18, 140, 150]],
+    [0.76, [90, 190, 60]],
+    [0.90, [220, 200, 40]],
+    [1.00, [255, 250, 210]],
+  ];
+  const lut = new Uint8Array(256 * 3);
+  for (let i = 0; i < 256; i++) {
+    const t = i / 255;
+    let a = stops[0], b = stops[stops.length - 1];
+    for (let k = 0; k < stops.length - 1; k++) {
+      if (t >= stops[k][0] && t <= stops[k + 1][0]) { a = stops[k]; b = stops[k + 1]; break; }
+    }
+    const f = (t - a[0]) / Math.max(1e-6, b[0] - a[0]);
+    lut[i * 3] = Math.round(a[1][0] + (b[1][0] - a[1][0]) * f);
+    lut[i * 3 + 1] = Math.round(a[1][1] + (b[1][1] - a[1][1]) * f);
+    lut[i * 3 + 2] = Math.round(a[1][2] + (b[1][2] - a[1][2]) * f);
+  }
+  return lut;
+})();
+
 function color(db){
   const t = Math.max(0, Math.min(1, (db - levelLo) / Math.max(1, levelHi - levelLo)));
-  return [
-    Math.min(255, Math.max(0, (t*2.2-0.9)*255)),
-    Math.min(255, Math.max(0, (t*1.9-0.35)*255)),
-    Math.min(255, Math.max(0, (t<0.55 ? t*1.9 : 1.15-t*1.3)*255)),
-  ];
+  const i = (t * 255) | 0;
+  return [WATER_LUT[i * 3], WATER_LUT[i * 3 + 1], WATER_LUT[i * 3 + 2]];
+}
+
+// цвет фона мини-водопада из токенов текущей темы (--bg)
+function miniBg(){
+  const c = prismaColor('bg');
+  if (c[0] !== '#') return [14,17,22];
+  const n = parseInt(c.slice(1), 16);
+  return [(n>>16)&255, (n>>8)&255, n&255];
 }
 
 // лента приёмников
@@ -353,7 +504,7 @@ function buildStrip(list){
   receivers = list.map((s, i)=>{
     const el = document.createElement('div');
     el.className = 'sitem' + (i === 0 ? ' on' : '');
-    el.innerHTML = `<div class="st"><span>${s.name}</span><span class="fq">${(s.center_hz/1e6).toFixed(3)}</span></div>`;
+    el.innerHTML = `<div class="st"><span>${s.name}</span><span class="ut" title="утилита приёмника"></span><span class="fq">${(s.center_hz/1e6).toFixed(3)}</span></div>`;
     const cv = document.createElement('canvas');
     el.appendChild(cv);
     el.addEventListener('click', ()=> select(i));
@@ -363,12 +514,14 @@ function buildStrip(list){
       spec: new Float32Array(BINS).fill(-110),
       center: s.center_hz, rate: s.rate_hz || 2400000,
       min: s.freq_min || 24e6, max: s.freq_max || 1766e6,
-      alive: s.alive, img: null,
+      alive: s.alive, fixedRate: !!s.fixed_rate, img: null,
+      util: s.util || {kind:'none', freq_hz:0},
     };
   });
   selected = 0;
   fit();
   updateHeader();
+  if (typeof syncUtilUi === 'function') syncUtilUi();
 }
 
 function drawStrip(){
@@ -379,25 +532,23 @@ function drawStrip(){
     if (!rx.img || rx.img.width !== cv.width || rx.img.height !== cv.height) {
       rx.img = ctx.createImageData(cv.width, cv.height);
       // заполняем историю, чтобы мини-водопад не рос из чёрного
-      const d = rx.img.data;
-      for (let i=0;i<d.length;i+=4){ d[i]=6; d[i+1]=10; d[i+2]=16; d[i+3]=255; }
+      // фон мини-водопада — из токенов темы (--bg); при смене темы rx.img = null и заливка обновится
+      const d = rx.img.data, c = miniBg();
+      for (let i=0;i<d.length;i+=4){ d[i]=c[0]; d[i+1]=c[1]; d[i+2]=c[2]; d[i+3]=255; }
     }
     const arr = Array.from(rx.spec).sort((a,b)=>a-b);
     const noise = arr[Math.floor(arr.length * 0.3)] || -95;
     const lo = noise + 2 + levelShift, hi = noise + 38 + levelShift;
+    const lut = WATER_LUT;
     const d = rx.img.data;
     d.copyWithin(cv.width*4, 0);
     const row = 0;
     for (let x=0;x<cv.width;x++){
       const i = Math.floor(x / cv.width * BINS);
       const t = Math.max(0, Math.min(1, (rx.spec[i] - lo) / Math.max(1, hi - lo)));
-      const c = [
-        Math.min(255, Math.max(0, (t*2.2-0.9)*255)),
-        Math.min(255, Math.max(0, (t*1.9-0.35)*255)),
-        Math.min(255, Math.max(0, (t<0.55 ? t*1.9 : 1.15-t*1.3)*255)),
-      ];
+      const j = (t * 255) | 0;
       const o = row + x*4;
-      d[o]=c[0]; d[o+1]=c[1]; d[o+2]=c[2]; d[o+3]=255;
+      d[o]=lut[j*3]; d[o+1]=lut[j*3+1]; d[o+2]=lut[j*3+2]; d[o+3]=255;
     }
     ctx.putImageData(rx.img, 0, 0);
   });
@@ -412,15 +563,19 @@ function select(i){
   if (ws.readyState === 1) ws.send(JSON.stringify({select: i}));
   sendControl();
   updateHeader();
+  if (typeof syncUtilUi === 'function') syncUtilUi();
+  if (typeof refreshAircraftForCurrent === 'function') refreshAircraftForCurrent();
 }
 
 function updateHeader(){
   const rx = cur();
   if (!rx) return;
   freqEl.textContent = fmt(rx.center + offsetHz);
-  rateEl.textContent = `дискретизация ${(rx.rate/1e6).toFixed(3) } Мвыб/с · полоса ${(rx.rate/1e6).toFixed(2)} МГц`;
+  rateEl.textContent = rx.rate >= 1e6
+    ? `дискретизация ${(rx.rate/1e6).toFixed(3)} Мвыб/с · полоса ${(rx.rate/1e6).toFixed(2)} МГц`
+    : `дискретизация ${(rx.rate/1e3).toFixed(rx.rate % 1000 ? 1 : 0)} квыб/с · полоса ${(rx.rate/1e3).toFixed(rx.rate % 1000 ? 1 : 0)} кГц`;
   const input = document.getElementById('tuneInput');
-  input.placeholder = `частота, МГц (${(rx.min/1e6).toFixed(0)}…${(rx.max/1e6).toFixed(0)})`;
+  input.placeholder = `МГц (${(rx.min/1e6).toFixed(0)}…${(rx.max/1e6).toFixed(0)})`;
 }
 
 // крупный вид
@@ -434,31 +589,94 @@ function drawSpectrum(){
     const dpr = w / spectrum.getBoundingClientRect().width;
     const left = rx.center + viewCenter - viewSpan()/2;
     const right = left + viewSpan();
-    sctx.font = `${Math.round(10*dpr)}px system-ui, sans-serif`;
+    sctx.font = prismaFont(10*dpr);
     sctx.textBaseline = 'top';
     let lastRight = -1e9;
+    // колонка дБ-подписей слева занимает ~44px: не ставим метку под неё
+    const labelReserve = 46 * dpr;
     for (const b of bookmarks) {
       if (b.hz < left || b.hz > right) continue;
       const x = hzToX(b.hz, w);
+      if (x < labelReserve) continue;
       const tw = sctx.measureText(b.name).width;
       if (x < lastRight + 6*dpr) continue;
-      sctx.fillStyle = 'rgba(255,255,255,.16)';
+      sctx.fillStyle = prismaColor('border-strong');
       sctx.fillRect(x, 15*dpr, 1, h - 15*dpr);
-      sctx.fillStyle = 'rgba(180,215,255,.85)';
+      sctx.fillStyle = prismaColor('muted');
       sctx.fillText(b.name, x + 2*dpr, 2*dpr);
       lastRight = x + tw;
     }
   }
 
-  sctx.beginPath();
+  const dpr = w / spectrum.getBoundingClientRect().width;
+
+  // сетка: горизонтальные линии по дБ, вертикальная — центр
+  sctx.strokeStyle = prismaColor('grid');
+  sctx.lineWidth = 1;
+  for (let k = 0; k <= 4; k++) {
+    const y = Math.round(h * k / 4) + 0.5;
+    sctx.beginPath(); sctx.moveTo(0, y); sctx.lineTo(w, y); sctx.stroke();
+  }
+  sctx.beginPath(); sctx.moveTo(w / 2, 0); sctx.lineTo(w / 2, h); sctx.stroke();
+
+
+  // полоса приёма на спектре: границы могут быть несимметричными
+  const listen = rx.center + offsetHz;
+  const cx = hzToX(listen, w);
+  const bandLow = (window.__band && window.__band.low) ?? -1200;
+  const bandHigh = (window.__band && window.__band.high) ?? 1200;
+  const x1 = hzToX(listen + bandLow, w);
+  const x2 = hzToX(listen + bandHigh, w);
+  sctx.fillStyle = prismaColor('accent', .12);
+  sctx.fillRect(Math.min(x1, x2), 0, Math.max(3, Math.abs(x2 - x1)), h);
+  sctx.strokeStyle = prismaColor('accent', .6);
+  sctx.setLineDash([4*dpr, 4*dpr]);
+  sctx.beginPath(); sctx.moveTo(cx, 0); sctx.lineTo(cx, h); sctx.stroke();
+  sctx.setLineDash([]);
+
+  // кривая спектра с заливкой под ней
+  const pts = [];
   for (let x=0;x<w;x++){
     const t = (binAt(x, w) - levelLo) / Math.max(1, levelHi - levelLo);
-    const y = h - Math.max(0, Math.min(1, t)) * h;
-    x ? sctx.lineTo(x,y) : sctx.moveTo(x,y);
+    pts.push(h - Math.max(0, Math.min(1, t)) * h);
   }
-  sctx.strokeStyle = 'rgba(150,225,255,.9)';
-  sctx.lineWidth = 1.2;
+  const grad = sctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, prismaColor('accent', .30));
+  grad.addColorStop(1, prismaColor('accent', .02));
+  sctx.beginPath();
+  sctx.moveTo(0, h);
+  for (let x=0;x<w;x++) sctx.lineTo(x, pts[x]);
+  sctx.lineTo(w, h);
+  sctx.closePath();
+  sctx.fillStyle = grad;
+  sctx.fill();
+
+  sctx.beginPath();
+  for (let x=0;x<w;x++) x ? sctx.lineTo(x, pts[x]) : sctx.moveTo(x, pts[x]);
+  sctx.strokeStyle = prismaColor('accent');
+  sctx.lineWidth = 1.25;
   sctx.stroke();
+
+  // подписи дБ слева: поверх всего, с мягкой тёмной подложкой и отступом
+  // от закруглённого края — иначе сливаются с линиями и рамкой
+  sctx.font = prismaFont(9*dpr);
+  sctx.textBaseline = 'bottom';
+  const padY = Math.round(5 * dpr);
+  for (let k = 0; k <= 4; k++) {
+    const db = levelHi - (levelHi - levelLo) * k / 4;
+    const text = `${db.toFixed(0)} дБ`;
+    const tw = sctx.measureText(text).width;
+    const ty = Math.min(h - padY, Math.max(13 * dpr, h * k / 4 - 2*dpr + 5*dpr));
+    const bx = 7 * dpr, by = ty - 11 * dpr;
+    const bg = sctx.createLinearGradient(bx, 0, bx + tw + 10*dpr, 0);
+    bg.addColorStop(0, prismaColor('bg', .85));
+    bg.addColorStop(.8, prismaColor('bg', .60));
+    bg.addColorStop(1, prismaColor('bg', 0));
+    sctx.fillStyle = bg;
+    sctx.fillRect(bx - 4*dpr, by, tw + 16*dpr, 14*dpr);
+    sctx.fillStyle = prismaColor('muted');
+    sctx.fillText(text, bx, ty);
+  }
 }
 
 function drawWater(){
@@ -476,15 +694,30 @@ function drawWater(){
   }
   wctx.putImageData(img,0,0);
 
+  // известные станции — короткие засечки у самого низа водопада, чтобы
+  // не рябить по всей картинке
+  if (bookmarks.length && rx.rate) {
+    const dprT = w / water.getBoundingClientRect().width;
+    for (const b of bookmarks) {
+      const x = hzToX(b.hz, w);
+      if (x < -2 || x > w + 2) continue;
+      wctx.fillStyle = prismaColor('fg-dim', .7);
+      wctx.fillRect(x - 0.5, h - 22*dprT, 1.5, 22*dprT);
+    }
+  }
+
   // Маркер слушателя виден всегда, в том числе когда он ровно в центре:
   // иначе непонятно, на чём мы стоим и что вообще слушаем
   {
     const listen = rx.center + offsetHz;
     const cx = hzToX(listen, w);
-    const bw = Math.max(3, ((window.__passband || 2400) / viewSpan()) * w);
-    wctx.fillStyle = 'rgba(255,255,255,.12)';
-    wctx.fillRect(cx - bw/2, 0, bw, h);
-    wctx.strokeStyle = 'rgba(255,255,255,.9)';
+    const bandLow = (window.__band && window.__band.low) ?? -1200;
+    const bandHigh = (window.__band && window.__band.high) ?? 1200;
+    const x1 = hzToX(listen + bandLow, w);
+    const x2 = hzToX(listen + bandHigh, w);
+    wctx.fillStyle = prismaColor('fg', .12);
+    wctx.fillRect(Math.min(x1, x2), 0, Math.max(2, Math.abs(x2 - x1)), h);
+    wctx.strokeStyle = prismaColor('fg', .9);
     wctx.lineWidth = 1;
     wctx.beginPath();
     wctx.moveTo(cx, 0);
@@ -494,27 +727,34 @@ function drawWater(){
     // подпись частоты слушателя
     const dprM = w / water.getBoundingClientRect().width;
     const label = (listen / 1e6).toFixed(3) + ' МГц';
-    wctx.font = `${Math.round(10*dprM)}px system-ui, sans-serif`;
+    wctx.font = prismaFont(10*dprM, true);
     const tw = wctx.measureText(label).width + 8 * dprM;
     let lx = cx + 6 * dprM;
     if (lx + tw > w) lx = cx - tw - 6 * dprM;
-    wctx.fillStyle = 'rgba(0,0,0,.6)';
+    wctx.fillStyle = prismaColor('bg', .82);
     wctx.fillRect(lx, 4 * dprM, tw, 14 * dprM);
-    wctx.fillStyle = 'rgba(255,255,255,.95)';
+    wctx.fillStyle = prismaColor('fg');
     wctx.textBaseline = 'top';
     wctx.fillText(label, lx + 4 * dprM, 6 * dprM);
   }
 
   const dpr = w / water.getBoundingClientRect().width;
-  wctx.font = `${Math.round(10*dpr)}px system-ui, sans-serif`;
+  // шкала частоты: шаг выбираем покруглее (10 / 20 / 50 / 100 кГц ...)
+  const span = viewSpan();
+  const nice = [1e3, 2e3, 5e3, 10e3, 20e3, 50e3, 100e3, 200e3, 500e3, 1e6, 2e6, 5e6, 10e6, 20e6, 50e6, 100e6].find(v => span / v <= 6) || 1e6;
+  const left = xToHz(0, w);
+  const first = Math.ceil(left / nice) * nice;
+  wctx.fillStyle = prismaColor('fg-dim', .8);
+  wctx.font = prismaFont(10*dpr, true);
   wctx.textBaseline = 'bottom';
-  for (let k=0;k<=4;k++){
-    const px = (k/4)*w;
-    const hz = xToHz(px, w);
-    wctx.fillStyle = 'rgba(255,255,255,.65)';
-    const label = (hz/1e6).toFixed(3);
+  wctx.strokeStyle = prismaColor('fg', .28);
+  wctx.lineWidth = 1;
+  for (let f = first; f <= left + span; f += nice) {
+    const px = hzToX(f, w);
+    wctx.beginPath(); wctx.moveTo(px + 0.5, h - 15*dpr); wctx.lineTo(px + 0.5, h); wctx.stroke();
+    const label = nice >= 1e6 ? (f / 1e6).toFixed(3) : (f / 1e3).toFixed(0) + 'к';
     const tw = wctx.measureText(label).width;
-    wctx.fillText(label, Math.min(w-tw-2*dpr, Math.max(2*dpr, px+3*dpr)), h - 2*dpr);
+    wctx.fillText(label, Math.min(w - tw - 2*dpr, Math.max(2*dpr, px + 3*dpr)), h - 2*dpr);
   }
 }
 
@@ -544,7 +784,6 @@ function onOpen() {
   stateEl.classList.remove('bad');
   sendControl();
   pushFilter();
-  Object.entries(decState).forEach(([k, on])=>{ if (on) sendDecoder(k, true); });
   // Восстанавливаем частоту только после обрыва. Иначе каждая открытая
   // вкладка при загрузке перетягивала бы приёмник на свою частоту.
   if (!firstOpen) restoreState();
@@ -578,8 +817,21 @@ function onMessage(ev) {
     try {
       const m = JSON.parse(new TextDecoder().decode(buf));
       if (m.cmd === 'error') showMsg(m.reason, true);
-      if (m.cmd === 'aircraft') { aircraft = m.list || []; renderAircraft(); }
-      if (m.cmd === 'decode') addDecode(m.kind || 'декод', m.text || '');
+      if (m.cmd === 'aircraft') {
+        const rid = m.receiver ?? 0;
+        aircraftByRx[rid] = m.list || [];
+        if (rid === (cur() ? cur().id : 0)) renderAircraft();
+      }
+      if (m.cmd === 'util') {
+        const r = receivers.find(x=>x.id === m.receiver);
+        if (r) { r.util = m.util || {kind:'none', freq_hz:0}; syncUtilUi(); }
+        if (m.reason) showMsg(m.reason, true);
+      }
+      if (m.cmd === 'decode') {
+        const r = receivers.find(x=>x.id === m.receiver);
+        const who = r ? `[${r.name}] ` : '';
+        addDecode(m.kind || 'декод', who + (m.text || ''));
+      }
     } catch(_){}
     return;
   }
@@ -607,9 +859,14 @@ function onMessage(ev) {
   // и устаревшее значение растягивало бы картинку на неверную полосу
   if (frameRate > 0 && frameRate !== rx.rate) {
     rx.rate = frameRate;
-    if (rx === cur()) updateHeader();
+    if (rx === cur()) {
+      const idx = RATE_STEPS.indexOf(frameRate);
+      if (idx >= 0) rateIdx = idx;
+      updateHeader();
+    }
   }
-  for (let i=0;i<n;i++) rx.spec[i] = buf[11+i] / 255 * 80 - 100;
+  rx.fixedRate = frameRate > 0 && RATE_STEPS.indexOf(frameRate) < 0;
+  for (let i=0;i<n;i++) rx.spec[i] = buf[12+i] / 255 * 80 - 100;
 
   const fq = rx.item.querySelector('.fq');
   if (fq) fq.textContent = (center/1e6).toFixed(3);
@@ -681,6 +938,11 @@ function tune(hz){
     body: JSON.stringify({center_hz: ask, receiver: rx.id})
   }).then(r=>r.json()).then(res=>{
     if (res && res.ok === false) showMsg(res.reason, true);
+    else {
+      rx.center = res.center_hz || rx.center; saveState();
+      // ADS-B на сервере сам выключается при уходе с 1090 — подтянуть состояние
+      setTimeout(refreshStatus, 400);
+    }
   }).catch(()=>showMsg('сервер не ответил', true));
 }
 
@@ -758,6 +1020,13 @@ let lastRateAt = 0;
 function onWheel(e){
   const rx = cur(); if (!rx) return;
   e.preventDefault();
+  // приёмник с фиксированной ставкой (ОСА103: ~55,2 квыб/с, панорама ±27,6 кГц)
+  // не умеет менять дискретизацию — зум колесом только крутит вид
+  if (rx.fixedRate) {
+    zoom = Math.max(1, Math.min(8, zoom * (e.deltaY > 0 ? 0.85 : 1.18)));
+    redraw();
+    return;
+  }
 
   if (e.shiftKey) {
     // сдвиг вида внутри захваченной полосы
@@ -792,6 +1061,7 @@ function onWheel(e){
 }
 
 function setRate(hz){
+  if (cur() && cur().fixedRate) return;
   const idx = RATE_STEPS.indexOf(hz);
   if (idx < 0 || idx === rateIdx) return;
   rateIdx = idx;
@@ -810,8 +1080,10 @@ function refreshStatus(){
       rx.rate = s.rate_hz;
       rx.min = s.freq_min || rx.min;
       rx.max = s.freq_max || rx.max;
+      rx.util = s.util || {kind:'none', freq_hz:0};
     });
     updateHeader();
+    if (typeof syncUtilUi === 'function') syncUtilUi();
     redraw();
   }).catch(()=>{});
 }
@@ -859,17 +1131,17 @@ function drawBand(){
   const dpr = w / band.getBoundingClientRect().width;
   bctx.clearRect(0,0,w,h);
 
-  bctx.font = `${Math.round(10*dpr)}px system-ui, sans-serif`;
+  bctx.font = prismaFont(10*dpr, true);
   bctx.textBaseline = 'top';
   for (const t of ticks){
     if (t < rx.min || t > rx.max) continue;
     const x = bandX(t);
-    bctx.fillStyle = 'rgba(255,255,255,.14)';
+    bctx.fillStyle = prismaColor('border-strong');
     bctx.fillRect(x, 0, 1, 10*dpr);
     const label = t >= 1e9 ? (t/1e9).toFixed(1)+' ГГц'
                  : t >= 1e6 ? Math.round(t/1e6)+' МГц'
                  : Math.round(t/1e3)+' кГц';
-    bctx.fillStyle = 'rgba(255,255,255,.45)';
+    bctx.fillStyle = prismaColor('muted');
     const tw = bctx.measureText(label).width;
     bctx.fillText(label, Math.min(w - tw - 2*dpr, Math.max(2*dpr, x - tw/2)), 13*dpr);
   }
@@ -878,11 +1150,11 @@ function drawBand(){
 
   const x0 = bandX(rx.center - rx.rate/2);
   const x1 = bandX(rx.center + rx.rate/2);
-  bctx.fillStyle = 'rgba(88,199,255,.18)';
+  bctx.fillStyle = prismaColor('accent', .18);
   bctx.fillRect(x0, 26*dpr, Math.max(3*dpr, x1-x0), h - 28*dpr);
 
   const cx = bandX(rx.center);
-  bctx.fillStyle = '#58c7ff';
+  bctx.fillStyle = prismaColor('accent');
   bctx.fillRect(cx - 1*dpr, 22*dpr, 2*dpr, h - 24*dpr);
   bctx.beginPath();
   bctx.arc(cx, 24*dpr, 4*dpr, 0, Math.PI*2);
@@ -1000,7 +1272,8 @@ function pushAudio(data){
   const merged = new Float32Array(ring.length + n);
   merged.set(ring, 0);
   merged.set(chunk, ring.length);
-  ring = merged.length > 4800 ? merged.subarray(merged.length - 4800) : merged;
+  // буфер звука 400 мс: 100 мс при ставке 55 кГц и пачках по 24 мс давало провалы
+  ring = merged.length > 19200 ? merged.subarray(merged.length - 19200) : merged;
 }
 
 const audioBtn = document.getElementById('audioBtn');
@@ -1092,22 +1365,21 @@ const decPanel = document.getElementById('decPanel');
 const decFloat = makeFloating(decPanel, 'dec', {x: 48, y: 104, w: 560, h: 320});
 const decLog = document.getElementById('decLog');
 const decNow = document.getElementById('decNow');
-const decState = { aprs: false, pocsag: false, ft8: false };
 
 document.getElementById('decBtn').addEventListener('click', ()=>{
   decPanel.hidden = !decPanel.hidden;
+  syncUtilUi();
 });
 document.getElementById('decClose').addEventListener('click', ()=>{ decPanel.hidden = true; });
 
+// Утилита приёмника живёт на сервере (своя у каждого приёмника): кнопки
+// показывают, что включено на выбранном приёмнике, и переключают именно его.
 document.querySelectorAll('.dec-toggle').forEach(btn=>{
   btn.addEventListener('click', ()=>{
     const kind = btn.dataset.dec;
-    decState[kind] = !decState[kind];
-    btn.classList.toggle('on', decState[kind]);
-    const on = Object.entries(decState).filter(([,v])=>v).map(([k])=>k.toUpperCase());
-    decNow.textContent = on.length ? 'включены: ' + on.join(', ') : 'все выключены';
-    updateDecChips();
-    sendDecoder(kind, decState[kind]);
+    const rx = cur(); if (!rx) return;
+    const on = !(rx.util && rx.util.kind === kind);
+    sendUtil(rx, kind, on);
   });
 });
 
@@ -1117,24 +1389,53 @@ const DECODER_PRESET = {
   pocsag: { mode: 'NFM', low: -6000, high: 6000, taps: 127, rate: 1024000 },
   ft8:    { mode: 'USB', low: 200, high: 2800, taps: 255, rate: 1024000, taps255: true },
 };
+const UTIL_NAMES = { aprs:'APRS', pocsag:'POCSAG', ft8:'FT8', adsb:'ADS-B' };
 
 function updateDecChips(){
   const box = document.getElementById('decChips');
-  const on = Object.entries(decState).filter(([, v]) => v).map(([k]) => k.toUpperCase());
-  box.innerHTML = on.length
-    ? on.map(n => `<span class="dec-badge on"><i></i>${n}</span>`).join(' ')
+  const rx = cur();
+  const k = rx && rx.util && rx.util.kind && rx.util.kind !== 'none' ? rx.util.kind : '';
+  box.innerHTML = k
+    ? `<span class="dec-badge on"><i></i>${UTIL_NAMES[k] || k.toUpperCase()}</span>`
     : '';
 }
 
-function sendDecoder(kind, on){
-  if (ws.readyState !== 1) return;
-  const msg = {cmd: 'decoder', kind, on};
-  if (kind === 'pocsag') msg.baud = 1200;
-  ws.send(JSON.stringify(msg));
+// Подпись утилиты на полоске приёмников: видно, что включено на каждом.
+function refreshStripUtil(){
+  receivers.forEach(rx=>{
+    const el = rx.item && rx.item.querySelector('.ut');
+    if (!el) return;
+    const k = rx.util && rx.util.kind && rx.util.kind !== 'none' ? rx.util.kind : '';
+    el.textContent = k ? (UTIL_NAMES[k] || k.toUpperCase()) : '';
+    el.style.display = k ? '' : 'none';
+  });
+}
 
+// Синхронизировать панель/чипы/кнопки с состоянием утилиты выбранного приёмника.
+function syncUtilUi(){
+  refreshStripUtil();
+  const rx = cur();
+  const kind = rx && rx.util ? rx.util.kind : 'none';
+  document.querySelectorAll('.dec-toggle').forEach(btn=>{
+    btn.classList.toggle('on', btn.dataset.dec === kind);
+  });
+  const label = kind && kind !== 'none' ? UTIL_NAMES[kind] || kind.toUpperCase() : '';
+  decNow.textContent = label ? `на «${rx.name}»: ${label}` : 'все выключены';
+  const airBtnEl = document.getElementById("airBtn");
+  if (airBtnEl) airBtnEl.classList.toggle("on", kind === "adsb");
+  updateDecChips();
+}
+
+function sendUtil(rx, kind, on, opts){
+  if (ws.readyState !== 1) return;
+  const msg = {cmd: 'util', receiver: rx.id, kind: on ? kind : 'none', on: !!on};
+  if (on && kind !== 'adsb') {
+    msg.freq_hz = Math.round((rx.center || 0) + offsetHz);
+  }
+  ws.send(JSON.stringify(msg));
   if (on) {
     const preset = DECODER_PRESET[kind];
-    if (preset) {
+    if (preset && !(opts && opts.noUi)) {
       mode = preset.mode;
       document.getElementById('modeSel').value = preset.mode;
       modeLabel.textContent = preset.mode;
@@ -1143,10 +1444,9 @@ function sendDecoder(kind, on){
       document.getElementById('bwHigh').value = preset.high;
       document.getElementById('slope').value = String(preset.taps);
       pushFilter();
-      // своя полоса захвата: у цифры она узкая, у бортов широкая
       if (preset.rate) setRate(preset.rate);
     }
-    addDecode(kind, 'слушаю ' + document.getElementById('freq').textContent, true);
+    if (kind !== 'adsb') addDecode(kind, `слушаю ${rx.name} · ${document.getElementById('freq').textContent}`, true);
   }
 }
 
@@ -1165,7 +1465,8 @@ function addDecode(kind, text, local){
 function pushFilter(){
   const low = parseFloat(document.getElementById('bwLow').value) || -1200;
   const high = parseFloat(document.getElementById('bwHigh').value) || 1200;
-  // по этой ширине рисуем полосу вокруг маркера
+  // обе границы нужны, чтобы рисовать полосу несимметрично
+  window.__band = { low, high };
   window.__passband = Math.max(200, high - low);
   if (ws.readyState === 1) {
     ws.send(JSON.stringify({
@@ -1177,49 +1478,119 @@ function pushFilter(){
   }
   redraw();
 }
+// полосу меняем на каждый ввод, но не чаще раза в 150 мс:
+// иначе каждое нажатие клавиши улетает на сервер отдельным сообщением
+let filterTimer = null;
+const pushFilterSoon = () => {
+  clearTimeout(filterTimer);
+  filterTimer = setTimeout(pushFilter, 150);
+};
 ['bwLow', 'bwHigh', 'slope'].forEach(id=>{
-  document.getElementById(id).addEventListener('change', pushFilter);
+  const el = document.getElementById(id);
+  el.addEventListener('input', pushFilterSoon);
+  el.addEventListener('change', pushFilter);
 });
 
 // борта: карта и таблица
 let aircraft = [];
+let aircraftByRx = {};
 let home = null;
 let mapView = null;   // {lat, lon, span} — куда смотрит карта
 
-// темы оформления: только цвета и шрифт, раскладка не меняется
-const THEMES = {
-  night:    {bg:'#0b0e12', panel:'#0f141b', card:'#131820', border:'#1e2530', fg:'#e8edf3', muted:'#8b98a8', accent:'#58c7ff'},
-  coal:     {bg:'#070809', panel:'#0c0e11', card:'#111418', border:'#1b1f25', fg:'#dfe4ea', muted:'#7d868f', accent:'#f0b429'},
-  day:      {bg:'#f4f6f8', panel:'#eaedf1', card:'#ffffff', border:'#d3d9e0', fg:'#12171d', muted:'#5b6672', accent:'#1f6feb'},
-  copper:   {bg:'#120c08', panel:'#1a110b', card:'#221610', border:'#33231a', fg:'#f2e7dc', muted:'#a58f7d', accent:'#e08b4a'},
-  contrast: {bg:'#000000', panel:'#0a0a0a', card:'#141414', border:'#4a4a4a', fg:'#ffffff', muted:'#c8c8c8', accent:'#00e0ff'},
-  prism:    {bg:'#0a0713', panel:'#120d1e', card:'#191226', border:'#2a2040', fg:'#efeaf7', muted:'#9a8fb5', accent:'#a78bfa'},
-};
+// Вариант дизайна: A «пульт» (как было) и B «дэшборд» (частота крупно,
+// водопад в рамке, плитки под ним). Переключатель в шапке, выбор помнится.
+const appEl = document.querySelector('.app');
+let layout = localStorage.getItem('layout') || 'a';
 
-function applyTheme(name){
-  const t = THEMES[name] || THEMES.night;
-  const root = document.documentElement.style;
-  root.setProperty('--bg', t.bg);
-  root.setProperty('--panel', t.panel);
-  root.setProperty('--card', t.card);
-  root.setProperty('--border', t.border);
-  root.setProperty('--fg', t.fg);
-  root.setProperty('--muted', t.muted);
-  root.setProperty('--accent', t.accent);
-  img = null;
-  drawSpectrum();
-  drawWater();
+function applyLayout(name){
+  layout = name === 'b' ? 'b' : 'a';
+  appEl.classList.toggle('layout-b', layout === 'b');
+  document.getElementById('dsA').classList.toggle('on', layout === 'a');
+  document.getElementById('dsB').classList.toggle('on', layout === 'b');
+  document.getElementById('dsA').setAttribute('aria-pressed', layout === 'a');
+  document.getElementById('dsB').setAttribute('aria-pressed', layout === 'b');
+  try { localStorage.setItem('layout', layout); } catch(e){}
+  // размеры холстов зависят от раскладки: пересчитываем после смены
+  requestAnimationFrame(()=>{ fit(); redraw(); if (!airPanel.hidden) { fitMap(); drawMap(); } });
 }
+
+document.getElementById('dsA').addEventListener('click', ()=> applyLayout('a'));
+document.getElementById('dsB').addEventListener('click', ()=> applyLayout('b'));
+
+// Блоки, дублированные в варианте B: держим их текст равным основным
+function syncAliases(){
+  document.getElementById('freqHero').textContent = freqEl.textContent;
+  document.getElementById('modeLabelB').textContent = modeLabel.textContent;
+  document.getElementById('stateB').textContent = stateEl.textContent;
+  document.getElementById('stateB').classList.toggle('bad', stateEl.classList.contains('bad'));
+  document.getElementById('rateB').textContent = rateEl.textContent;
+}
+for (const id of ['freq', 'modeLabel', 'state', 'rate']) {
+  const el = document.getElementById(id);
+  new MutationObserver(syncAliases).observe(el, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+}
+document.getElementById('state').classList; // наблюдатель уже подписан выше
+
+setInterval(renderTiles, 2000);
+
+// Плитки дэшборда: показывают живое состояние и открывают нужное окно
+function renderTiles(){
+  if (layout !== 'b') return;
+  const rxNow = cur();
+  const k = rxNow && rxNow.util ? rxNow.util.kind : 'none';
+  const on = k && k !== 'none' ? [UTIL_NAMES[k] || k.toUpperCase()] : [];
+  document.getElementById('tileDecNow').textContent = on.length ? on.join(' · ') : 'все выключены';
+  document.getElementById('tileDecSub').textContent = on.length ? 'нажмите, чтобы открыть' : 'APRS · POCSAG · FT8';
+  const air = aircraftList();
+  const nAir = air.length;
+  document.getElementById('tileAirNow').textContent = nAir ? String(nAir) : '0';
+  const last = air.slice().sort((a,b)=> (a.age_s ?? 1e9) - (b.age_s ?? 1e9))[0];
+  document.getElementById('tileAirSub').textContent = nAir && last
+    ? `последний: ${last.callsign || last.icao}${last.alt_ft != null ? ' · ' + last.alt_ft + ' фт' : ''}`
+    : 'пока никого';
+  const band = (window.__passband || 2400);
+  document.getElementById('tileBandNow').textContent = band >= 1000 ? (band / 1000).toFixed(1) + ' кГц' : Math.round(band) + ' Гц';
+  const rx = cur();
+  document.getElementById('tileBandSub').textContent = rx
+    ? `слушаю ${(rx.center + offsetHz) / 1e6 >= 1 ? ((rx.center + offsetHz) / 1e6).toFixed(3) : ((rx.center + offsetHz) / 1e3).toFixed(1)} · ${mode}`
+    : '—';
+}
+document.getElementById('tileDecoders').addEventListener('click', ()=>{ decPanel.hidden = false; });
+document.getElementById('tileAircraft').addEventListener('click', ()=>{ airPanel.hidden = false; ensureAdsbRate(); fitMap(); drawMap(); });
+document.getElementById('tileJournal').addEventListener('click', ()=>{ location.href = '/journal.html'; });
+document.getElementById('tileBand').addEventListener('click', ()=>{ decPanel.hidden = false; });
+
+// журнал за сегодня — короткой сводкой
+async function refreshJournalTile(){
+  if (layout !== 'b') return;
+  try {
+    const r = await (await fetch('/api/journal?limit=500')).json();
+    const ev = r.events || [];
+    const day = new Date().toISOString().slice(0, 10);
+    const today = ev.filter(e => new Date(e.ts * 1000).toISOString().slice(0, 10) === day);
+    document.getElementById('tileJNow').textContent = String(today.length);
+    const cnt = k => today.filter(e => e.kind === k).length;
+    document.getElementById('tileJSub').textContent = `FT8 ${cnt('ft8')} · борта ${cnt('aircraft')} · APRS ${cnt('aprs')}`;
+  } catch(e){}
+}
+setInterval(refreshJournalTile, 15000);
 
 fetch('/api/where').then(r=>r.json()).then(w=>{
   if (w && w.lat && w.lon) home = {lat: w.lat, lon: w.lon};
-  if (w && w.theme) applyTheme(w.theme);
   drawMap();
 }).catch(()=>{});
 
-fetch('/api/aircraft').then(r=>r.json()).then(list=>{
-  if (Array.isArray(list)) { aircraft = list; renderAircraft(); }
-}).catch(()=>{});
+function aircraftList(){
+  const rx = cur();
+  return rx ? (aircraftByRx[rx.id] || []) : [];
+}
+function refreshAircraftForCurrent(){
+  const rx = cur(); if (!rx) return;
+  fetch('/api/aircraft?receiver=' + rx.id).then(r=>r.json()).then(list=>{
+    if (Array.isArray(list)) { aircraftByRx[rx.id] = list; renderAircraft(); }
+  }).catch(()=>{});
+}
+refreshAircraftForCurrent();
 
 const airPanel = document.getElementById('airPanel');
 const airFloat = makeFloating(airPanel, 'air', {x: 140, y: 96, w: 680, h: 460});
@@ -1227,19 +1598,33 @@ const map = document.getElementById('map');
 const mctx = map.getContext('2d');
 
 // ADS-B требует широкой полосы: импульс 0,5 мкс на узкой ставке не виден
-function ensureAdsbRate(){
+function ensureAdsbRate(opts){
   const rx = cur();
   if (!rx) return;
   // Борта живут на 1090 МГц. Ставим прибор туда, слушателя — ровно в центр,
   // полосу — полную. Каждое открытие, а не только первое.
+  if (rx.rate < 2000000) {
+    // у ОСА103 ставка ~55,2 квыб/с — ADS-B физически не работает
+    showMsg('ADS-B на этом приёмнике недоступен: мала полоса захвата', true);
+    return;
+  }
   offsetHz = 0;
-  if (Math.abs(rx.center - 1090000000) > 1000) {
+  const needTune = Math.abs((rx.center || 0) - 1090000000) > 1000;
+  if (needTune) {
     tune(1090000000);
   }
   setRate(FULL_RATE);
   freqEl.textContent = fmt(1090000000);
   sendControl();
   showMsg('1090 МГц, слушаю центр полосы', false);
+  // утилита «ADS-B» включается на сервере у этого приёмника (после того как
+  // прибор доедет на 1090); если на приёмнике был декодер — он выключится сам
+  const turnOn = ()=> {
+    if (rx.util && rx.util.kind !== 'adsb') {
+      sendUtil(rx, 'adsb', true, {noUi: true});
+    }
+  };
+  if (needTune) setTimeout(turnOn, 500); else turnOn();
   setTimeout(()=>{ redraw(); drawMap(); }, 400);
 }
 
@@ -1259,14 +1644,15 @@ function fitMap(){
 addEventListener('resize', ()=>{ if (!airPanel.hidden) { fitMap(); drawMap(); } });
 
 function renderAircraft(){
-  document.getElementById('airCount').textContent = aircraft.length
-    ? `${aircraft.length} в таблице` : 'пока никого';
+  const air = aircraftList();
+  document.getElementById('airCount').textContent = air.length
+    ? `${air.length} в таблице` : 'пока никого';
   renderTable();
   drawMap();
 }
 
 function renderTable(){
-  const rows = aircraft.slice().sort((a,b)=> (a.callsign||a.icao).localeCompare(b.callsign||b.icao));
+  const rows = aircraftList().slice().sort((a,b)=> (a.callsign||a.icao).localeCompare(b.callsign||b.icao));
   document.getElementById('acRows').innerHTML = rows.map(ac=>`
     <tr>
       <td>${ac.callsign || '—'}</td>
@@ -1367,18 +1753,18 @@ function drawMap(){
   const w = map.width, h = map.height;
   const dpr = w / map.getBoundingClientRect().width;
   mctx.clearRect(0,0,w,h);
-  mctx.fillStyle = '#070a0e';
+  mctx.fillStyle = prismaColor('bg');
   mctx.fillRect(0,0,w,h);
 
-  const pos = aircraft.filter(a=>a.lat != null && a.lon != null);
+  const pos = aircraftList().filter(a=>a.lat != null && a.lon != null);
   const anchor = home || (pos.length ? {
     lat: pos.reduce((s,a)=>s+a.lat,0)/pos.length,
     lon: pos.reduce((s,a)=>s+a.lon,0)/pos.length,
   } : null);
 
   if (!anchor){
-    mctx.fillStyle = 'rgba(255,255,255,.5)';
-    mctx.font = `${Math.round(12*dpr)}px system-ui, sans-serif`;
+    mctx.fillStyle = prismaColor('muted');
+    mctx.font = prismaFont(12*dpr);
     mctx.textAlign = 'center';
     mctx.fillText('пока нет координат бортов', w/2, h/2);
     mctx.textAlign = 'left';
@@ -1419,8 +1805,8 @@ function drawMap(){
     const lonLo = mapView.lon - viewLon, lonHi = mapView.lon + viewLon;
     const latLo = mapView.lat - mapView.span, latHi = mapView.lat + mapView.span;
 
-    mctx.fillStyle = '#16202a';
-    mctx.strokeStyle = 'rgba(125,165,205,.45)';
+    mctx.fillStyle = prismaColor('raised');
+    mctx.strokeStyle = prismaColor('border-strong');
     mctx.lineWidth = 1;
     worldLand.forEach((ring, i) => {
       const b = worldLand.boxes[i];
@@ -1438,9 +1824,9 @@ function drawMap(){
   }
 
   // сетка градусов
-  mctx.strokeStyle = 'rgba(255,255,255,.08)';
-  mctx.fillStyle = 'rgba(255,255,255,.35)';
-  mctx.font = `${Math.round(9*dpr)}px system-ui, sans-serif`;
+  mctx.strokeStyle = prismaColor('grid');
+  mctx.fillStyle = prismaColor('muted');
+  mctx.font = prismaFont(9*dpr, true);
   mctx.lineWidth = 1;
   const stepLat = span / 6;
   for (let k=-3;k<=3;k++){
@@ -1459,7 +1845,7 @@ function drawMap(){
   // своя позиция
   if (home){
     const [hx, hy] = toXY(home.lat, home.lon);
-    mctx.strokeStyle = 'rgba(88,199,255,.8)';
+    mctx.strokeStyle = prismaColor('accent');
     mctx.beginPath();
     mctx.moveTo(hx-6*dpr, hy); mctx.lineTo(hx+6*dpr, hy);
     mctx.moveTo(hx, hy-6*dpr); mctx.lineTo(hx, hy+6*dpr);
@@ -1474,14 +1860,14 @@ function drawMap(){
     mctx.save();
     mctx.translate(x, y);
     mctx.rotate(hdg);
-    mctx.fillStyle = ac.age_s != null && ac.age_s < 20 ? '#7fe3a1' : 'rgba(127,227,161,.45)';
+    mctx.fillStyle = ac.age_s != null && ac.age_s < 20 ? prismaColor('ok') : prismaColor('ok', .45);
     mctx.beginPath();
     mctx.moveTo(0, -r*1.6); mctx.lineTo(r, r); mctx.lineTo(0, r*0.4); mctx.lineTo(-r, r);
     mctx.closePath(); mctx.fill();
     mctx.restore();
 
-    mctx.fillStyle = 'rgba(232,237,243,.85)';
-    mctx.font = `${Math.round(10*dpr)}px system-ui, sans-serif`;
+    mctx.fillStyle = prismaColor('fg');
+    mctx.font = prismaFont(10*dpr, true);
     mctx.fillText(ac.callsign || ac.icao, x + 7*dpr, y - 5*dpr);
   }
 }
@@ -1510,7 +1896,20 @@ map.addEventListener('wheel', e=>{
   drawMap();
 }, {passive:false});
 
+prismaTheme.mount('#themeSwitch');
+// смена темы: перерисовать всё, что рисуется в canvas по цветам токенов
+window.addEventListener('prisma-theme', ()=>{
+  img = null;
+  if (typeof drawSpectrum === 'function'){ drawSpectrum(); drawWater(); drawBand(); }
+  const cur0 = cur();
+  for (const rx of receivers) rx.img = null;
+  if (cur0) drawStrip();
+  if (!airPanel.hidden) drawMap();
+});
+
 fit();
+applyLayout(layout);
+refreshJournalTile();
 </script>
 </body>
 </html>
