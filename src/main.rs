@@ -812,6 +812,10 @@ fn run_audio_worker(
     let mut offset_hz = 0.0f32;
     let mut mode = audio::Mode::Usb;
     let mut waiting: Vec<f32> = Vec::new();
+    let mut stat_in: u64 = 0;
+    let mut stat_lag: u64 = 0;
+    let mut stat_bytes: u64 = 0;
+    let mut stat_at = std::time::Instant::now();
     let mut band_low = -1200.0f32;
     let mut band_high = 1200.0f32;
     let mut band_taps = 127usize;
@@ -875,12 +879,12 @@ fn run_audio_worker(
             continue;
         }
         let bytes = match rx.try_recv() {
-            Ok(b) => b,
+            Ok(b) => { stat_in += 1; stat_bytes += b.len() as u64; b }
             Err(tokio::sync::broadcast::error::TryRecvError::Empty) => {
                 std::thread::sleep(std::time::Duration::from_millis(1));
                 continue;
             }
-            Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => continue,
+            Err(tokio::sync::broadcast::error::TryRecvError::Lagged(n)) => { stat_lag += n as u64; continue; }
             Err(tokio::sync::broadcast::error::TryRecvError::Closed) => {
                 std::thread::sleep(std::time::Duration::from_millis(50));
                 continue;
@@ -891,6 +895,15 @@ fn run_audio_worker(
         if !status.alive.load(Ordering::Relaxed) {
             waiting.clear();
             chan = None;
+        }
+        if stat_at.elapsed() >= std::time::Duration::from_secs(5) {
+            let dt = stat_at.elapsed().as_secs_f64();
+            info!(
+                "звук {}: порций {stat_in} ({:.0} квыб/с комплексных), пропущено {stat_lag}",
+                status.device.lock().unwrap(),
+                stat_bytes as f64 / 4.0 / dt / 1000.0
+            );
+            stat_in = 0; stat_lag = 0; stat_bytes = 0; stat_at = std::time::Instant::now();
         }
         let r = status.rate_hz.load(Ordering::Relaxed);
         if r != rate {
@@ -1248,7 +1261,7 @@ fn run_osa(
     let mut rate_measured = false;
     let mut rate_last = Instant::now();
     let mut rate_pairs_last: u64 = 0;
-    let mut cur_rate: Option<u32> = Some(55_200);
+    let mut cur_rate: Option<u32> = Some(osa103::SAMPLE_RATE);
     let mut rate_logged = false;
     let mut pending: Vec<i16> = Vec::new();
     // накопленный до замера ставки буфер (1,5 с) уходит в звук одной порцией
@@ -1407,9 +1420,10 @@ fn run_osa(
                 };
                 if cur_rate != Some(hz) {
                     cur_rate = Some(hz);
-                    // замер шатается на проценты; шкалу держим по паспортной
-                    // ставке прибора, иначе спектр «дышит» по частоте
-                    status.rate_hz.store(osa103::SAMPLE_RATE, O::Relaxed);
+                    // шкала идёт за фактической ставкой потока: если она
+                    // разойдётся с данными, звук выходит медленнее нужного
+                    // и захлёбывается, а частоты съезжают
+                    status.rate_hz.store(hz, O::Relaxed);
                 }
             }
         }

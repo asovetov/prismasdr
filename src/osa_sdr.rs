@@ -434,44 +434,50 @@ pub fn fw_to_bitbang(fw: &[u8]) -> Vec<u8> {
 
 /// Состояние преобразования вещественного потока в квадратуру.
 ///
-/// Прибор отдаёт кадр из 1024 ВЕЩЕСТВЕННЫХ отсчётов на 130 208 Гц
-/// (ровно два отсчёта на один комплексный). Родная DLL делает из них
-/// квадратуру на 65 104: снимает постоянку, строит аналитический сигнал
-/// и прореживает вдвое. Проверка по записи HDSDR: там I и Q равны по
-/// уровню (11 466 и 11 472) и не коррелированы, постоянки нет, а края
-/// полосы спадают на 39 дБ.
+/// Прибор отдаёт кадр из 1024 ВЕЩЕСТВЕННЫХ отсчётов на 130 208 Гц — ровно два
+/// отсчёта на один комплексный. Родная DLL делает из них квадратуру на
+/// 65 104: снимает постоянку, строит аналитический сигнал и прореживает вдвое.
+/// Проверка по записи HDSDR: I и Q равны по уровню (11 466 и 11 472), не
+/// коррелированы, постоянки нет, края полосы спадают на 39 дБ.
 ///
-/// Наивный разбор «чётные — I, нечётные — Q» даёт столб постоянки
-/// на краю полосы и неравные каналы: директива без фильтра.
+/// Перед прореживанием обязателен фильтр: без него всё выше 32,5 кГц
+/// заворачивается в полосу и рассыпается столбами по всей ширине.
 pub struct RealState {
-    /// постоянка: снимается фильтром, а не средним по порции
+    /// постоянка: снимается с интерполяцией между порциями
     dc: f64,
     /// история для фильтра Гильберта
     hist: [f64; 63],
     pos: usize,
+    /// история каналов для фильтра перед прореживанием
+    low_i: [f64; 33],
+    low_q: [f64; 33],
+    low_pos: usize,
     /// медленная оценка уровня для панорамы
     pub agc: f64,
-    /// фаза накопления при прореживании: 0 — берём отсчёт, 1 — пропускаем
+    /// чётность для прореживания вдвое
     half: bool,
 }
 
+const LP_TAPS: usize = 33;
+
 impl Default for RealState {
     fn default() -> Self {
-        Self { dc: 0.0, hist: [0.0; 63], pos: 0, agc: 1500.0, half: false }
+        Self {
+            dc: 0.0,
+            hist: [0.0; 63],
+            pos: 0,
+            low_i: [0.0; LP_TAPS],
+            low_q: [0.0; LP_TAPS],
+            low_pos: 0,
+            agc: 1500.0,
+            half: false,
+        }
     }
 }
 
-/// Вещественный поток прибора → квадратура 65 104 Гц (16 бит на компоненту).
-pub fn real_to_iq(samples: &[i16], st: &mut RealState) -> Vec<u8> {
+fn hilbert_taps() -> [f64; 63] {
     const TAPS: usize = 63;
     const MID: usize = (TAPS - 1) / 2;
-
-    let mut out = Vec::with_capacity(samples.len());
-    if samples.is_empty() {
-        return out;
-    }
-
-    // фильтр Гильберта: нечётные отводы, окно Хэмминга
     let mut h = [0.0f64; TAPS];
     for (k, tap) in h.iter_mut().enumerate() {
         let n = k as f64 - MID as f64;
@@ -482,6 +488,40 @@ pub fn real_to_iq(samples: &[i16], st: &mut RealState) -> Vec<u8> {
         let w = 0.54 - 0.46 * (2.0 * std::f64::consts::PI * k as f64 / (TAPS - 1) as f64).cos();
         *tap = 2.0 * sinc * w;
     }
+    h
+}
+
+/// ФНЧ перед прореживанием: срез 0,22 от вещественной ставки.
+fn lowpass_taps() -> [f64; LP_TAPS] {
+    let mid = (LP_TAPS - 1) as f64 / 2.0;
+    let mut h = [0.0f64; LP_TAPS];
+    let mut sum = 0.0f64;
+    for (k, tap) in h.iter_mut().enumerate() {
+        let n = k as f64 - mid;
+        let fc = 0.22;
+        let s = if n.abs() < 1e-9 {
+            2.0 * fc
+        } else {
+            (2.0 * std::f64::consts::PI * fc * n).sin() / (std::f64::consts::PI * n)
+        };
+        let w = 0.54 - 0.46 * (2.0 * std::f64::consts::PI * k as f64 / (LP_TAPS - 1) as f64).cos();
+        *tap = s * w;
+        sum += *tap;
+    }
+    for tap in h.iter_mut() {
+        *tap /= sum;
+    }
+    h
+}
+
+/// Вещественный поток прибора → квадратура 65 104 Гц (16 бит на компоненту).
+pub fn real_to_iq(samples: &[i16], st: &mut RealState) -> Vec<u8> {
+    let mut out = Vec::with_capacity(samples.len());
+    if samples.is_empty() {
+        return out;
+    }
+    let h = hilbert_taps();
+    let lp = lowpass_taps();
 
     // постоянка снимается с линейной интерполяцией между порциями:
     // скачка на границе нет, значит нет и гребёнки боковых полос
@@ -490,7 +530,6 @@ pub fn real_to_iq(samples: &[i16], st: &mut RealState) -> Vec<u8> {
     let mean_from = st.dc;
     st.dc = mean_now;
 
-    // уровень: медленная подстройка, чтобы шкала панорамы не прыгала
     let rms = {
         let sum: f64 = samples.iter().map(|v| (*v as f64) * (*v as f64)).sum();
         (sum / n).sqrt().max(1.0)
@@ -503,19 +542,27 @@ pub fn real_to_iq(samples: &[i16], st: &mut RealState) -> Vec<u8> {
         let ac = v as f64 - (mean_from + (mean_now - mean_from) * t);
 
         st.hist[st.pos] = ac;
-        st.pos = (st.pos + 1) % TAPS;
+        st.pos = (st.pos + 1) % 63;
         let mut q = 0.0f64;
-        for (taps_i, tap) in h.iter().enumerate() {
-            q += st.hist[(st.pos + taps_i) % TAPS] * tap;
+        for (idx, tap) in h.iter().enumerate() {
+            q += st.hist[(st.pos + idx) % 63] * tap;
         }
 
-        // прореживание вдвое: на выходе комплексные отсчёты на 65 104 Гц
+        st.low_i[st.low_pos] = ac;
+        st.low_q[st.low_pos] = q;
+        st.low_pos = (st.low_pos + 1) % LP_TAPS;
+        let (mut li, mut lq) = (0.0f64, 0.0f64);
+        for (idx, tap) in lp.iter().enumerate() {
+            li += st.low_i[(st.low_pos + idx) % LP_TAPS] * tap;
+            lq += st.low_q[(st.low_pos + idx) % LP_TAPS] * tap;
+        }
+
         st.half = !st.half;
         if !st.half {
             continue;
         }
-        let si = (ac * gain).clamp(-32760.0, 32760.0) as i16;
-        let sq = (q * gain).clamp(-32760.0, 32760.0) as i16;
+        let si = (li * gain).clamp(-32760.0, 32760.0) as i16;
+        let sq = (lq * gain).clamp(-32760.0, 32760.0) as i16;
         out.extend_from_slice(&si.to_le_bytes());
         out.extend_from_slice(&sq.to_le_bytes());
     }
