@@ -434,46 +434,39 @@ pub fn fw_to_bitbang(fw: &[u8]) -> Vec<u8> {
 
 /// Состояние преобразования вещественного потока в квадратуру.
 ///
-/// Постоянка снимается однополюсным фильтром, а не средним по порции:
-/// вычитание среднего на каждой порции давало скачок уровня на её границах
-/// и гребёнку боковых полос с шагом «порция в секунду» (54 Гц) вокруг
-/// каждого сигнала — те самые «гармоники у каждого столба».
+/// Прибор отдаёт кадр из 1024 ВЕЩЕСТВЕННЫХ отсчётов на 130 208 Гц
+/// (ровно два отсчёта на один комплексный). Родная DLL делает из них
+/// квадратуру на 65 104: снимает постоянку, строит аналитический сигнал
+/// и прореживает вдвое. Проверка по записи HDSDR: там I и Q равны по
+/// уровню (11 466 и 11 472) и не коррелированы, постоянки нет, а края
+/// полосы спадают на 39 дБ.
+///
+/// Наивный разбор «чётные — I, нечётные — Q» даёт столб постоянки
+/// на краю полосы и неравные каналы: директива без фильтра.
 pub struct RealState {
+    /// постоянка: снимается фильтром, а не средним по порции
     dc: f64,
+    /// история для фильтра Гильберта
     hist: [f64; 63],
     pos: usize,
-    phase: f64,
-    /// медленная оценка уровня: подстраивает яркость панорамы, но за секунды,
-    /// а не за порцию — быстрая подстройка давала гребёнку вокруг сигналов
+    /// медленная оценка уровня для панорамы
     pub agc: f64,
+    /// фаза накопления при прореживании: 0 — берём отсчёт, 1 — пропускаем
+    half: bool,
 }
 
 impl Default for RealState {
     fn default() -> Self {
-        Self { dc: 0.0, hist: [0.0; 63], pos: 0, phase: 0.0, agc: 1500.0 }
+        Self { dc: 0.0, hist: [0.0; 63], pos: 0, agc: 1500.0, half: false }
     }
 }
 
-/// Вещественный поток прибора → квадратура для остального тракта.
-///
-/// Замер по сырому дампу: канал I несёт сигнал, канал Q — шум на 45 дБ ниже,
-/// корреляция с I около −0,2. Настоящей квадратуры прибор не даёт, поэтому
-/// строим аналитический сигнал фильтром Гильберта и сдвигаем на −rate/4,
-/// чтобы полоса встала вокруг центра экрана.
+/// Вещественный поток прибора → квадратура 65 104 Гц (16 бит на компоненту).
 pub fn real_to_iq(samples: &[i16], st: &mut RealState) -> Vec<u8> {
     const TAPS: usize = 63;
     const MID: usize = (TAPS - 1) / 2;
-    // Постоянка снимается средним по порции, но вычитается с линейной
-    // интерполяцией от среднего прошлой порции: скачка на границе нет,
-    // поэтому нет и гребёнки боковых полос. Фильтр снизу не нужен —
-    // низкие частоты звука остаются целыми.
-    let n = samples.len() as f64;
-    let mean_now = samples.iter().map(|v| *v as f64).sum::<f64>() / n;
-    // медленная подстройка уровня: постоянная времени около двух секунд
-    const AGC_ALPHA: f64 = 0.99999;
-    const AGC_TARGET: f64 = 8.0;
 
-    let mut out = Vec::with_capacity(samples.len() * 4);
+    let mut out = Vec::with_capacity(samples.len());
     if samples.is_empty() {
         return out;
     }
@@ -490,44 +483,42 @@ pub fn real_to_iq(samples: &[i16], st: &mut RealState) -> Vec<u8> {
         *tap = 2.0 * sinc * w;
     }
 
-    let rate = crate::osa103::SAMPLE_RATE as f64;
-    let step = -std::f64::consts::TAU * 0.25; // −rate/4, в радианах на отсчёт
-
+    // постоянка снимается с линейной интерполяцией между порциями:
+    // скачка на границе нет, значит нет и гребёнки боковых полос
+    let n = samples.len() as f64;
+    let mean_now = samples.iter().map(|v| *v as f64).sum::<f64>() / n;
     let mean_from = st.dc;
+    st.dc = mean_now;
+
+    // уровень: медленная подстройка, чтобы шкала панорамы не прыгала
+    let rms = {
+        let sum: f64 = samples.iter().map(|v| (*v as f64) * (*v as f64)).sum();
+        (sum / n).sqrt().max(1.0)
+    };
+    st.agc = 0.995 * st.agc + 0.005 * rms;
+    let gain = 4000.0 / st.agc.max(1.0);
+
     for (k, &v) in samples.iter().enumerate() {
-        let x = v as f64;
         let t = k as f64 / n;
-        let offset = mean_from + (mean_now - mean_from) * t;
-        let ac = x - offset;
+        let ac = v as f64 - (mean_from + (mean_now - mean_from) * t);
 
         st.hist[st.pos] = ac;
         st.pos = (st.pos + 1) % TAPS;
         let mut q = 0.0f64;
-        for (k, tap) in h.iter().enumerate() {
-            q += st.hist[(st.pos + k) % TAPS] * tap;
+        for (taps_i, tap) in h.iter().enumerate() {
+            q += st.hist[(st.pos + taps_i) % TAPS] * tap;
         }
 
-        st.agc = AGC_ALPHA * st.agc + (1.0 - AGC_ALPHA) * ac.abs();
-        let gain = AGC_TARGET / st.agc.max(20.0);
-        let i = ac * gain;
-        let q = q * gain;
-        let (sn, cs) = st.phase.sin_cos();
-        let i2 = i * cs - q * sn;
-        let q2 = i * sn + q * cs;
-        st.phase += step;
-        if st.phase > std::f64::consts::TAU {
-            st.phase -= std::f64::consts::TAU;
-        } else if st.phase < -std::f64::consts::TAU {
-            st.phase += std::f64::consts::TAU;
+        // прореживание вдвое: на выходе комплексные отсчёты на 65 104 Гц
+        st.half = !st.half;
+        if !st.half {
+            continue;
         }
-
-        let si = i2.clamp(-32760.0, 32760.0) as i16;
-        let sq = q2.clamp(-32760.0, 32760.0) as i16;
+        let si = (ac * gain).clamp(-32760.0, 32760.0) as i16;
+        let sq = (q * gain).clamp(-32760.0, 32760.0) as i16;
         out.extend_from_slice(&si.to_le_bytes());
         out.extend_from_slice(&sq.to_le_bytes());
     }
-    st.dc = mean_now;
-    let _ = rate;
     out
 }
 
