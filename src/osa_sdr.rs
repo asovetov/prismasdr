@@ -525,9 +525,12 @@ fn hilbert_taps() -> [f64; 127] {
         if n.abs() < 1e-9 || (k % 2) == (MID % 2) {
             continue;
         }
-        let sinc = (std::f64::consts::PI * n / 2.0).sin() / (std::f64::consts::PI * n);
+        // отводы Гильберта: 2/(π·n) — нечётная функция. Прежняя запись
+        // через sin(π·n/2) давала чётную, фильтр пропускал сигнал как есть,
+        // и квадратуры не возникало вовсе.
+        let core = 2.0 / (std::f64::consts::PI * n);
         let w = 0.54 - 0.46 * (2.0 * std::f64::consts::PI * k as f64 / (TAPS - 1) as f64).cos();
-        *tap = 2.0 * sinc * w;
+        *tap = core * w;
     }
     h
 }
