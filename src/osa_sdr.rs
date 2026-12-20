@@ -454,6 +454,9 @@ pub struct RealState {
     low_pos: usize,
     /// медленная оценка уровня для панорамы
     pub agc: f64,
+    /// остаток постоянки и медленного дрейфа по каждой компоненте
+    hp_i: f64,
+    hp_q: f64,
     /// чётность для прореживания вдвое
     half: bool,
 }
@@ -470,6 +473,8 @@ impl Default for RealState {
             low_q: [0.0; LP_TAPS],
             low_pos: 0,
             agc: 1500.0,
+            hp_i: 0.0,
+            hp_q: 0.0,
             half: false,
         }
     }
@@ -535,7 +540,7 @@ pub fn real_to_iq(samples: &[i16], st: &mut RealState) -> Vec<u8> {
         (sum / n).sqrt().max(1.0)
     };
     st.agc = 0.995 * st.agc + 0.005 * rms;
-    let gain = 4000.0 / st.agc.max(1.0);
+    let gain = 1200.0 / st.agc.max(1.0);
 
     for (k, &v) in samples.iter().enumerate() {
         let t = k as f64 / n;
@@ -561,8 +566,13 @@ pub fn real_to_iq(samples: &[i16], st: &mut RealState) -> Vec<u8> {
         if !st.half {
             continue;
         }
-        let si = (li * gain).clamp(-32760.0, 32760.0) as i16;
-        let sq = (lq * gain).clamp(-32760.0, 32760.0) as i16;
+        // режектор нуля: у прибора остаётся медленный дрейф смещения АЦП,
+        // на панораме это столб по центру, которого в эталоне нет
+        const HP: f64 = 0.9886;
+        st.hp_i = HP * st.hp_i + (1.0 - HP) * li;
+        st.hp_q = HP * st.hp_q + (1.0 - HP) * lq;
+        let si = ((li - st.hp_i) * gain).clamp(-32760.0, 32760.0) as i16;
+        let sq = ((lq - st.hp_q) * gain).clamp(-32760.0, 32760.0) as i16;
         out.extend_from_slice(&si.to_le_bytes());
         out.extend_from_slice(&sq.to_le_bytes());
     }
