@@ -1312,9 +1312,28 @@ audioBtn.addEventListener('click', ()=>{
   sendControl();
 });
 
+// Ширина полосы по умолчанию для каждого вида модуляции: при переключении
+// боковой полосы маркер на водопаде должен разворачиваться, а не оставаться
+// на верхней. Значения в герцах относительно несущей.
+const MODE_BAND = {
+  USB: [200, 2800],
+  LSB: [-2800, -200],
+  CW: [-300, 300],
+  AM: [-4500, 4500],
+  NFM: [-6000, 6000],
+  WFM: [-100000, 100000],
+};
+
 modeSel.addEventListener('change', ()=>{
   mode = modeSel.value;
   modeLabel.textContent = mode;
+  const band = MODE_BAND[mode];
+  if (band) {
+    document.getElementById('bwLow').value = band[0];
+    document.getElementById('bwHigh').value = band[1];
+    pushFilter();
+    saveState();
+  }
   sendControl();
 });
 
