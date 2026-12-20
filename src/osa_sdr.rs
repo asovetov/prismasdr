@@ -129,9 +129,14 @@ pub fn start_body() -> Vec<u8> {
 
 /// Полный стартовый кадр с маркером (25 + 166 = 191 байт).
 pub fn start_frame() -> Vec<u8> {
+    start_frame_with(true)
+}
+
+/// Стартовый кадр с явным положением предусилителя (14 дБ, байт 7).
+pub fn start_frame_with(preamp: bool) -> Vec<u8> {
     let mut out = Vec::with_capacity(25 + 166);
     out.extend_from_slice(&MARKER);
-    out.extend_from_slice(&pack(&start_body()));
+    out.extend_from_slice(&pack(&start_body_with(preamp)));
     out
 }
 
@@ -302,7 +307,8 @@ impl SampleStream {
             if self.buf[i..i + 24] == SYNC {
                 let p = i + 24;
                 if n < p + 2 {
-                    i = p;
+                    // кадр догрузится следующей порцией: остаёмся на его начале,
+                    // иначе кадр терялся целиком
                     break;
                 }
                 self.frames_seen += 1;
@@ -323,7 +329,9 @@ impl SampleStream {
                                 continue;
                             }
                         }
-                        i = p;
+                        // кадр не догрузился: не сдвигаемся, иначе теряются
+                        // все 1024 отсчёта; счётчик откатим, чтобы не считать его дважды
+                        self.frames_seen -= 1;
                         break;
                     }
                     let mut k = p + 2;
@@ -437,7 +445,7 @@ pub struct RealState {
     phase: f64,
     /// медленная оценка уровня: подстраивает яркость панорамы, но за секунды,
     /// а не за порцию — быстрая подстройка давала гребёнку вокруг сигналов
-    agc: f64,
+    pub agc: f64,
 }
 
 impl Default for RealState {

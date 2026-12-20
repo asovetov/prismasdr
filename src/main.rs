@@ -53,6 +53,8 @@ pub(crate) struct RxStatus {
     last_error: Mutex<String>,
     /// частота, которую просили: после переоткрытия устройства её и ставим
     wanted_hz: AtomicU32,
+    /// предусилитель приёма 14 дБ (есть только у ОСА103)
+    preamp: AtomicBool,
     /// анализатор антенны (режим АА для ОСА103): последний готовый свип и признак свежести
     aa: Mutex<Option<serde_json::Value>>,
     aa_at: Mutex<Option<std::time::Instant>>,
@@ -80,6 +82,7 @@ impl Default for RxStatus {
             device: Mutex::new(String::new()),
             last_error: Mutex::new(String::new()),
             wanted_hz: AtomicU32::new(0),
+            preamp: AtomicBool::new(true),
             aa: Mutex::new(None),
             aa_at: Mutex::new(None),
             adsb_preambles: AtomicU64::new(0),
@@ -206,6 +209,8 @@ enum Cmd {
     BiasTee(bool),
     /// анализатор антенны на ОСА103: запустить свип / стоп
     AaSweep(bool),
+    /// предусилитель ОСА103, 14 дБ
+    Preamp(bool),
 }
 
 #[derive(Serialize)]
@@ -225,6 +230,8 @@ struct RxOut {
     fixed_rate: bool,
     /// утилита приёмника: декодер (aprs/pocsag/ft8) или adsb, плюс частота, на которой она слушает
     util: util::UtilState,
+    /// предусилитель 14 дБ: есть только у ОСА103
+    preamp: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -232,6 +239,8 @@ struct TuneIn {
     center_hz: Option<u32>,
     gain_db: Option<f64>,
     receiver: Option<u8>,
+    /// предусилитель ОСА103
+    preamp: Option<bool>,
 }
 
 /// Аккуратная остановка по SIGTERM/SIGINT: service шлёт SIGTERM при
@@ -476,6 +485,11 @@ fn snapshot(app: &App) -> Vec<RxOut> {
                 backend: rx.backend.clone(),
                 fixed_rate: rx.backend == "osa",
                 util: st.util.get(),
+                preamp: if rx.backend == "osa" {
+                    Some(st.preamp.load(Ordering::Relaxed))
+                } else {
+                    None
+                },
             }
         })
         .collect()
@@ -708,6 +722,13 @@ async fn api_tune(State(app): State<App>, Json(req): Json<TuneIn>) -> impl IntoR
     let Some(rx) = app.receivers.iter().find(|r| r.id == id) else {
         return Json(serde_json::json!({ "ok": false, "reason": "нет такого приёмника" }));
     };
+    if let Some(on) = req.preamp {
+        if rx.backend != "osa" {
+            return Json(serde_json::json!({ "ok": false, "reason": "у этого приёмника нет предусилителя" }));
+        }
+        let _ = rx.cmd.send(Cmd::Preamp(on));
+        return Json(serde_json::json!({ "ok": true, "preamp": on }));
+    }
     if let Some(hz) = req.center_hz {
         if let Err(reason) = rx.status.check_freq(hz) {
             return Json(serde_json::json!({ "ok": false, "reason": reason }));
@@ -1210,6 +1231,8 @@ fn run_osa(
     let mut last_frames = stream.frames_seen;
     let mut last_tel = stream.telemetry_seen;
     let mut pending_center: Option<u32> = None;
+    let mut pending_preamp: Option<bool> = None;
+    let mut raw_rms = 0.0f64;
     let mut last_apply = Instant::now() - Duration::from_secs(1);
     status.alive.store(true, O::Relaxed);
     // Замер реальной частоты потока за первые секунды после старта:
@@ -1240,6 +1263,15 @@ fn run_osa(
         while let Ok(cmd) = cmd_rx.try_recv() {
             match cmd {
                 Cmd::Center(hz) => pending_center = Some(hz),
+                Cmd::Preamp(on) => {
+                    match osa.set_preamp(on) {
+                        Ok(()) => {
+                            status.preamp.store(on, O::Relaxed);
+                            info!("приёмник #{id}: предусилитель {}", if on { "включён" } else { "выключен" });
+                        }
+                        Err(e) => warn!("приёмник #{id}: предусилитель не переключился: {e}"),
+                    }
+                }
                 Cmd::Gain(_) | Cmd::Rate(_) | Cmd::BiasTee(_) | Cmd::AaSweep(_) => {}
             }
         }
@@ -1375,7 +1407,9 @@ fn run_osa(
                 };
                 if cur_rate != Some(hz) {
                     cur_rate = Some(hz);
-                        status.rate_hz.store(hz, O::Relaxed);
+                    // замер шатается на проценты; шкалу держим по паспортной
+                    // ставке прибора, иначе спектр «дышит» по частоте
+                    status.rate_hz.store(osa103::SAMPLE_RATE, O::Relaxed);
                 }
             }
         }
@@ -1401,10 +1435,25 @@ fn run_osa(
         // Кадр прибора — 1024 пары (I, Q), вещественный сигнал на ПЧ: переносим
         // в 0. Окно БПФ — FFT_BINS пар, копим несколько кадров (при 55,0 квыб/с
         // это ~37 мс на 2048 пар).
-        // Прибор даёт вещественный сигнал в канале I: Q — шум. Берём I и
-        // получаем квадратуру фильтром Гильберта (см. osa_sdr::real_to_iq).
-        let mono: Vec<i16> = samples.iter().step_by(2).copied().collect();
-        let chunk = osa_sdr::real_to_iq(&mono, &mut osa_state);
+        // Прибор отдаёт готовую квадратуру парами i16 на 65 104 отсчётах в
+        // секунду (такая ставка в настройках родной DLL: SrateInExtIO=65104).
+        // Режим ПЧ у прибора выключен (Rx_IF_En=0), поэтому переносить спектр
+        // не нужно: пары идут как есть, постоянку снимает сам тракт панорамы.
+        // Уровень держим медленной подстройкой: у прибора он гуляет на десятки
+        // децибел между диапазонами, а шкала панорамы одна на всех.
+        let rms = {
+            let n = samples.len().max(1) as f64;
+            let sum: f64 = samples.iter().map(|v| (*v as f64) * (*v as f64)).sum();
+            (sum / n).sqrt().max(1.0)
+        };
+        osa_state.agc = 0.99 * osa_state.agc + 0.01 * rms;
+        raw_rms = rms;
+        let gain = 1200.0 / osa_state.agc.max(1.0);
+        let mut chunk = Vec::with_capacity(samples.len() * 2);
+        for v in &samples {
+            let x = ((*v as f64) * gain).clamp(-32760.0, 32760.0) as i16;
+            chunk.extend_from_slice(&x.to_le_bytes());
+        }
         // в звук и декодеры — каждую порцию сразу, без ожидания окна БПФ;
         // накопленный до замера ставки буфер уходит в звук одной порцией
         // только при первом замере; здесь уже обычная порция
@@ -1444,8 +1493,9 @@ fn run_osa(
             last_frames = stream.frames_seen;
             last_tel = stream.telemetry_seen;
             info!(
-                "приёмник #{id} ОСА103 SDR: {:.0} кБ/с, порций {frames_tx}, пар I/Q {:.0} квыб/с, кадров {}, телеметрии {}",
+                "приёмник #{id} ОСА103 SDR: {:.0} кБ/с, уровень {:.0}, порций {frames_tx}, пар I/Q {:.0} квыб/с, кадров {}, телеметрии {}",
                 total_bytes as f64 / dt / 1024.0,
+                raw_rms,
                 dp as f64 / 2.0 / dt / 1000.0,
                 df,
                 dtel
@@ -1899,6 +1949,7 @@ fn run_hardware(
 
     let mut last_apply = std::time::Instant::now() - std::time::Duration::from_secs(1);
     let mut pending_center: Option<u32> = None;
+    let mut pending_preamp: Option<bool> = None;
     let mut pending_gain: Option<f64> = None;
     let mut pending_rate: Option<u32> = None;
     let mut pending_bias: Option<bool> = None;
@@ -1911,7 +1962,7 @@ fn run_hardware(
                 Cmd::Gain(db) => pending_gain = Some(db),
                 Cmd::Rate(hz) => pending_rate = Some(hz),
                 Cmd::BiasTee(b) => pending_bias = Some(b),
-                Cmd::AaSweep(_) => {}
+                Cmd::AaSweep(_) | Cmd::Preamp(_) => {}
             }
         }
         if last_apply.elapsed() >= std::time::Duration::from_millis(250) {
@@ -2087,7 +2138,7 @@ fn run_demo(
                 Cmd::Rate(hz) => {
                     status.rate_hz.store(hz.clamp(250_000, 3_200_000), Ordering::Relaxed);
                 }
-                Cmd::Gain(_) | Cmd::BiasTee(_) | Cmd::AaSweep(_) => {}
+                Cmd::Gain(_) | Cmd::BiasTee(_) | Cmd::AaSweep(_) | Cmd::Preamp(_) => {}
             }
         }
 

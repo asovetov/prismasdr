@@ -296,7 +296,7 @@ pub const CLOCK_HZ: f64 = 200_000_000.0;
 /// пар (I, Q) в секунду (кадр 00 04 = 1024 пары, ~54 кадра/с). По документации
 /// ExtIO сетки 48/50/62,5/65 кГц — наш прибор отдаёт ~55,2 квыб/с.
 /// Ставка важна для звука (ресемплинг к 48 кГц) и шкалы панорамы (±27,6 кГц).
-pub const SAMPLE_RATE: u32 = 55_200;
+pub const SAMPLE_RATE: u32 = 65_104;
 /// Диапазон перестройки приёмника (кадр 4a): от 50 кГц до 1.6 ГГц (как у ExtIO).
 pub const FREQ_MIN_HZ: u32 = 50_000;
 pub const FREQ_MAX_HZ: u32 = 1_600_000_000;
@@ -619,6 +619,12 @@ impl Osa {
     /// Записать сырые байты в bulk OUT (команда `a5 00 00`, битстрим и т. п.).
     pub fn write_raw(&self, data: &[u8]) -> Result<(), String> {
         self.bulk_out(data)
+    }
+
+    /// Предусилитель приёма 14 дБ: переписываем стартовый кадр целиком,
+    /// отдельной команды у прибора нет.
+    pub fn set_preamp(&self, on: bool) -> Result<(), String> {
+        self.bulk_out(&osa_sdr::start_frame_with(on))
     }
 
     pub fn set_freq_sdr(&self, hz: u32) -> Result<(), String> {
