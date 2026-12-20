@@ -910,7 +910,10 @@ fn run_audio_worker(
             // у ОСА103 ставка плавает на ходу (54…56 квыб/с): гетеродин
             // подстраиваем без разрыва звука, а при скачке > 200 Гц
             // пересобираем канал с фильтрами от нуля
-            let jump = (r as i64 - prev_rate as i64).abs() > 200;
+            // ставка гуляет на проценты от замера к замеру; пересборка канала
+            // на каждый такой скачок рвала звук — ждём изменения в десять раз
+            // больше прежнего порога
+            let jump = (r as i64 - prev_rate as i64).abs() > 1500;
             rate = r;
             prev_rate = r;
             if jump {
@@ -1328,8 +1331,10 @@ fn run_osa(
             Err(e) => break Err(anyhow::anyhow!(e)),
         };
         if timed_out || n == 0 {
-            if last_data.elapsed() > Duration::from_secs(3) {
-                break Err(anyhow::anyhow!("ОСА103 молчит дольше трёх секунд"));
+            // прибор раз в минуту замирает на пару секунд по своему усмотрению:
+            // это не обрыв, перезапускать приём из-за него нельзя
+            if last_data.elapsed() > Duration::from_secs(12) {
+                break Err(anyhow::anyhow!("ОСА103 молчит дольше двенадцати секунд"));
             }
             continue;
         }
@@ -1346,8 +1351,8 @@ fn run_osa(
         stream.push_packet(&raw[..n]);
         let samples = stream.drain_samples();
         if samples.is_empty() {
-            if last_data.elapsed() > Duration::from_secs(3) {
-                break Err(anyhow::anyhow!("ОСА103 молчит дольше трёх секунд"));
+            if last_data.elapsed() > Duration::from_secs(12) {
+                break Err(anyhow::anyhow!("ОСА103 молчит дольше двенадцати секунд"));
             }
             continue;
         }
@@ -1415,7 +1420,7 @@ fn run_osa(
                 // дальше до ~57 000: дрейф плавный, поэтому сглаживаем слабо
                 // (0,5 замер + 0,5 текущее), а не зажимаем шаг
                 let hz = match cur_rate {
-                    Some(prev) => ((prev + hz) as f64 / 2.0).round() as u32,
+                    Some(prev) => (prev as f64 * 0.5 + hz as f64 * 0.5).round() as u32,
                     None => hz,
                 };
                 if cur_rate != Some(hz) {
