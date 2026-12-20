@@ -491,6 +491,8 @@ pub struct RealState {
     low_pos: usize,
     /// медленная оценка уровня для панорамы
     pub agc: f64,
+    /// усиление предыдущей порции (для интерполяции без ступенек)
+    gain_prev: f64,
     hp_i: f64,
     hp_q: f64,
     /// чётность для прореживания вдвое
@@ -509,6 +511,7 @@ impl Default for RealState {
             low_q: [0.0; LP_TAPS],
             low_pos: 0,
             agc: 1500.0,
+            gain_prev: 1500.0 / 1500.0,
             hp_i: 0.0,
             hp_q: 0.0,
             half: false,
@@ -578,11 +581,17 @@ pub fn real_to_iq(samples: &[i16], st: &mut RealState) -> Vec<u8> {
         let sum: f64 = samples.iter().map(|v| (*v as f64) * (*v as f64)).sum();
         (sum / n).sqrt().max(1.0)
     };
+    // усиление интерполируется внутри порции: постоянное усиление со
+    // скачком на границе давало гребёнку с шагом 127 Гц — ровно частота
+    // кадров, и она не зависит от частоты настройки
+    let gain_from = st.gain_prev;
     st.agc = 0.995 * st.agc + 0.005 * rms;
-    let gain = 1500.0 / st.agc.max(1.0);
+    let gain_now = 1500.0 / st.agc.max(1.0);
+    st.gain_prev = gain_now;
 
     for (k, &v) in samples.iter().enumerate() {
         let t = k as f64 / n;
+        let gain = gain_from + (gain_now - gain_from) * t;
         let ac = v as f64 - (mean_from + (mean_now - mean_from) * t);
 
         st.hist[st.pos] = ac;
