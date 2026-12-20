@@ -460,7 +460,7 @@ pub struct RealState {
     /// постоянка: снимается с интерполяцией между порциями
     dc: f64,
     /// история для фильтра Гильберта
-    hist: [f64; 63],
+    hist: [f64; 127],
     pos: usize,
     /// история каналов для фильтра перед прореживанием
     low_i: [f64; 33],
@@ -480,7 +480,7 @@ impl Default for RealState {
     fn default() -> Self {
         Self {
             dc: 0.0,
-            hist: [0.0; 63],
+            hist: [0.0; 127],
             pos: 0,
             low_i: [0.0; LP_TAPS],
             low_q: [0.0; LP_TAPS],
@@ -493,8 +493,8 @@ impl Default for RealState {
     }
 }
 
-fn hilbert_taps() -> [f64; 63] {
-    const TAPS: usize = 63;
+fn hilbert_taps() -> [f64; 127] {
+    const TAPS: usize = 127;
     const MID: usize = (TAPS - 1) / 2;
     let mut h = [0.0f64; TAPS];
     for (k, tap) in h.iter_mut().enumerate() {
@@ -560,10 +560,10 @@ pub fn real_to_iq(samples: &[i16], st: &mut RealState) -> Vec<u8> {
         let ac = v as f64 - (mean_from + (mean_now - mean_from) * t);
 
         st.hist[st.pos] = ac;
-        st.pos = (st.pos + 1) % 63;
+        st.pos = (st.pos + 1) % 127;
         let mut q = 0.0f64;
         for (idx, tap) in h.iter().enumerate() {
-            q += st.hist[(st.pos + idx) % 63] * tap;
+            q += st.hist[(st.pos + idx) % 127] * tap;
         }
 
         st.low_i[st.low_pos] = ac;
