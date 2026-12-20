@@ -1466,6 +1466,39 @@ fn run_osa(
             (samples.iter().map(|v| (*v as f64) * (*v as f64)).sum::<f64>() / n).sqrt()
         };
         let chunk = osa_sdr::real_to_iq(&samples, &mut osa_state);
+        // диагностика выхода: у настоящей квадратуры I и Q не коррелированы
+        // и равны по размаху; у вещественного потока они совпадают
+        {
+            use std::sync::atomic::AtomicU64;
+            static N: AtomicU64 = AtomicU64::new(0);
+            let mut si = Vec::new();
+            let mut sq = Vec::new();
+            for c in chunk.chunks_exact(4) {
+                si.push(i16::from_le_bytes([c[0], c[1]]) as f64);
+                sq.push(i16::from_le_bytes([c[2], c[3]]) as f64);
+            }
+            if si.len() > 64 {
+                let n = si.len() as f64;
+                let (mi, mq) = (si.iter().sum::<f64>() / n, sq.iter().sum::<f64>() / n);
+                let (mut cii, mut cqq, mut ciq) = (0.0, 0.0, 0.0);
+                for k in 0..si.len() {
+                    let a = si[k] - mi;
+                    let b = sq[k] - mq;
+                    cii += a * a;
+                    cqq += b * b;
+                    ciq += a * b;
+                }
+                let r = ciq / (cii.sqrt() * cqq.sqrt()).max(1e-9);
+                let k = N.fetch_add(1, O::Relaxed);
+                if k % 200 == 0 {
+                    info!(
+                        "ОСА выход: I {:.0} Q {:.0}, корреляция {r:+.2} (у квадратуры около нуля)",
+                        (cii / n).sqrt(),
+                        (cqq / n).sqrt()
+                    );
+                }
+            }
+        }
         // в звук и декодеры — каждую порцию сразу, без ожидания окна БПФ;
         // накопленный до замера ставки буфер уходит в звук одной порцией
         // только при первом замере; здесь уже обычная порция
