@@ -313,13 +313,21 @@ impl Channel {
         // прореживает (ступень 1,0, поток ~55 кГц), остаётся Найквист 24 кГц
         let half = ((upper - lower) / 2.0).max(200.0);
         let nyq2 = self.rate / (2.0 * self.stage1_step() * self.stage2_step());
+        // вторая ступень не прореживает (ОСА103, ~65 квыб/с → 48 к): КИХ
+        // первой ступени к этому моменту уже снял всё выше ~24 кГц, и
+        // ступень на 1,0 с полосой 24 кГц была бы пропускным решётом —
+        // полоса канала не вырезалась вовсе. Полоса фильтра — fringe по
+        // каждую сторону от середины (срез sinc — по 2·cut от нуля),
+        // и отводов должно хватить на узкой полосе (переход ~ 3,3/отводов).
+        let fringe = (28_000.0 / taps as f32).clamp(200.0, 1000.0);
         let c2 = if self.stage2_step() <= 1.0 {
-            (24_000.0 / nyq2).min(0.5)
+            ((half + fringe) / (2.0 * nyq2)).clamp(0.005, 0.5)
         } else {
             (half / nyq2).min(0.92)
         };
-        self.stage2_i = Decimator::new(taps.max(31), c2, self.stage2_step());
-        self.stage2_q = Decimator::new(taps.max(31), c2, self.stage2_step());
+        let taps = if self.stage2_step() <= 1.0 { taps.max(255) } else { taps.max(31) };
+        self.stage2_i = Decimator::new(taps, c2, self.stage2_step());
+        self.stage2_q = Decimator::new(taps, c2, self.stage2_step());
     }
 
     fn stage1_step(&self) -> f32 {
@@ -460,6 +468,37 @@ mod tests {
     /// попадать в звук. Тон 27,6 кГц при 55,2 кГц складывается на тех же
     /// 27,6 → в 48 кГц даёт 24−(27,6−24)=20,4 кГц. Без полосы среза по 0,4
     /// выхода он был бы в звуке со сравнимой с тоном 1 кГц громкостью.
+    /// ОСА103 на 65104 Гц, смещение настройки −15 кГц, USB, полоса 0,3…3 кГц.
+    /// Гетеродин канала уводит −2 кГц потока в −14,05 кГц, дробная ступень
+    /// 65104→48000 складывает это в 0,63 кГц; без фильтра полосы на второй
+    /// ступени (шаг 1,0) тон вне полосы гремел бы в звуке почти как в полосе.
+    #[test]
+    fn osa_65104_narrow_passband_filters_out_of_band_tone() {
+        let rate = 65_104.0f32;
+        let n = (rate * 2.0) as usize;
+        let mut iq = Vec::with_capacity(n * 4);
+        for k in 0..n {
+            let t = k as f32 / rate;
+            let f = -2_000.0f32;
+            let re = (2.0 * PI * f * t).cos() * 0.5 * 32768.0;
+            let im = (2.0 * PI * f * t).sin() * 0.5 * 32768.0;
+            iq.extend_from_slice(&(re as i16).to_le_bytes());
+            iq.extend_from_slice(&(im as i16).to_le_bytes());
+        }
+        let mut ch = Channel::new(Mode::Usb, -15_000.0, rate);
+        ch.set_iq16(true);
+        ch.set_passband(300.0, 3000.0, 127);
+        let mut audio = Vec::new();
+        ch.process(&iq, &mut audio);
+        let audio = &audio[audio.len() / 2..];
+        let k = 48_000.0 / rate;
+        let fold = 14_050.0 * (1.0 - k);
+        let leak = tone_level(audio, 48_000.0, fold)
+            .max(tone_level(audio, 48_000.0, 24_000.0 - fold));
+        let rms = (audio.iter().map(|x| x * x).sum::<f32>() / audio.len() as f32).sqrt();
+        assert!(leak < 0.002, "тон вне полосы не подавлен: {leak} (СКО {rms})");
+    }
+
     #[test]
     fn osa_55200_rejects_aliasing_tone() {
         let rate = 55_200.0f32;
