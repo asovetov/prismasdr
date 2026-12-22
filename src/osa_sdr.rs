@@ -268,6 +268,10 @@ pub struct SampleStream {
     pub telemetry_seen: u64,
     /// Последний I и Q (для отладки и тестов).
     pub last_iq: (i16, i16),
+    /// Место служебной пары внутри 64-байтного блока (0 или 1) и номер байта
+    /// в потоке — чтобы сетка не плыла между чтениями.
+    grid_phase: Option<usize>,
+    grid_pos: usize,
 }
 
 impl SampleStream {
@@ -293,14 +297,35 @@ impl SampleStream {
         if data.len() == 2 && data[0] & 0x01 == 1 && data[1] & 0x40 != 0 {
             return;
         }
+        // Служебная пара FT232R идёт строго каждые 64 байта, но её место в
+        // блоке один раз определяется по первой настоящей паре и дальше
+        // считается по номеру байта в потоке. Раньше пара выкусывалась только
+        // при совпадении с образцом `11 60`: когда образец был другим, пара
+        // оставалась в данных, всё после неё съезжало на два байта, и I/Q
+        // разваливались — половина полосы пропадала, панорама зеркалилась.
+        if self.grid_phase.is_none() {
+            let mut found = None;
+            for k in 0..data.len().saturating_sub(1) {
+                if data[k] == 0x11 && data[k + 1] == 0x60 {
+                    found = Some(k % 64);
+                    break;
+                }
+            }
+            self.grid_phase = Some(found.unwrap_or(0));
+        }
+        let phase = self.grid_phase.unwrap_or(0);
         let mut clean = Vec::with_capacity(data.len());
-        for chunk in data.chunks(64) {
-            if chunk.len() >= 2 && chunk[0] & 0x01 == 1 && chunk[1] & 0x40 != 0 {
-                clean.extend_from_slice(&chunk[2..]);
-            } else {
-                clean.extend_from_slice(chunk);
+        for (k, b) in data.iter().enumerate() {
+            let at = (self.grid_pos + k) % 64;
+            let skip = {
+                let rel = (at + 64 - phase) % 64;
+                rel == 0 || rel == 1
+            };
+            if !skip {
+                clean.push(*b);
             }
         }
+        self.grid_pos += data.len();
         if !clean.is_empty() {
             self.push(&clean);
         }
@@ -364,8 +389,14 @@ impl SampleStream {
                         if q < need {
                             // укороченный кадр: данные от p+2 до q, два последних байта —
                             // хвост кадра; берём целое число семплов
+                            // конец округляем до целой пары I/Q (4 байта):
+                            // иначе после укороченного кадра I и Q меняются
+                            // местами и панорама становится зеркалом
+                            let start = p + 2;
                             let end = q.saturating_sub(2);
-                            let mut k = p + 2;
+                            let len = (end.saturating_sub(start) / 4) * 4;
+                            let end = start + len;
+                            let mut k = start;
                             while k + 2 <= end {
                                 out.push(i16::from_le_bytes([self.buf[k], self.buf[k + 1]]));
                                 k += 2;
@@ -2116,7 +2147,8 @@ mod tests {
         b.extend_from_slice(&SYNC);
         b.extend_from_slice(&[0x00, 0x5a, 0x02, 0x08, 0x07, 0x00, 0x3d, 0x00]);
         b.resize(139 + 177, 0);
-        s.push_packet(&b);
+        // байты уже без служебных пар — подаём как очищенный поток
+        s.push(&b);
         let _ = s.drain_samples();
         let di = s.info.expect("5a 02 разобран");
         assert_eq!(di.version, 0x3d);
@@ -2291,5 +2323,46 @@ mod tests {
         pos += 1024;
         assert_eq!(&got[pos..pos + 1024], &full_c[..]);
         assert_eq!(s.short_frames, 1);
+    }
+
+    /// Прогон записанного потока через разбор: проверяем, что I и Q
+    /// независимы (у настоящей квадратуры связь около нуля).
+    #[test]
+    fn recorded_stream_keeps_quadrature() {
+        let path = match std::env::var("PRISMA_OSA_DUMP") { Ok(p) => p, Err(_) => return };
+        let raw = std::fs::read(&path).expect("дамп не читается");
+        let mut s = SampleStream::new();
+        let mut pos = 0usize;
+        let mut pairs = 0usize;
+        let mut sum_i = 0.0f64;
+        let mut sum_q = 0.0f64;
+        let mut sum_ii = 0.0f64;
+        let mut sum_qq = 0.0f64;
+        let mut sum_iq = 0.0f64;
+        while pos + 4 <= raw.len() {
+            let n = u32::from_le_bytes([raw[pos], raw[pos + 1], raw[pos + 2], raw[pos + 3]]) as usize;
+            if n == 0 || pos + 4 + n > raw.len() { break; }
+            s.push_packet(&raw[pos + 4..pos + 4 + n]);
+            let out = s.drain_samples();
+            let (mut i, mut q) = (0.0f64, 0.0f64);
+            for (k, v) in out.iter().enumerate() {
+                if k % 2 == 0 { i = *v as f64 } else { q = *v as f64 }
+                if k % 2 == 1 {
+                    sum_i += i; sum_q += q;
+                    sum_ii += i * i; sum_qq += q * q; sum_iq += i * q;
+                    pairs += 1;
+                }
+            }
+            pos += 4 + n;
+            if pairs > 400_000 { break; }
+        }
+        let n = pairs as f64;
+        let (mi, mq) = (sum_i / n, sum_q / n);
+        let cii = sum_ii / n - mi * mi;
+        let cqq = sum_qq / n - mq * mq;
+        let ciq = sum_iq / n - mi * mq;
+        let corr = ciq / (cii.sqrt() * cqq.sqrt()).max(1e-9);
+        println!("пар {pairs}, СКО I {:.0} Q {:.0}, связь {corr:+.3}", cii.sqrt(), cqq.sqrt());
+        assert!(corr.abs() < 0.5, "I и Q зависимы: связь {corr:+.3} — квадратура потеряна");
     }
 }
