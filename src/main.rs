@@ -953,7 +953,12 @@ fn run_audio_worker(
 async fn ws_loop(mut socket: WebSocket, app: App) {
     let mut frames = app.frames.subscribe();
     let mut ac_rx = app.aircraft.subscribe();
-    let mut selected: usize = 0;
+    // По умолчанию — первый живой приёмник: нулевым может оказаться
+    // отключённый RTL, и тогда звук брался бы из тишины, хотя панорама
+    // приходит общим потоком от работающего прибора.
+    let mut selected: usize = (0..app.receivers.len())
+        .find(|i| app.receivers[*i].status.alive.load(Ordering::Relaxed))
+        .unwrap_or(0);
     // Звук считается в отдельном потоке (см. run_audio_worker): демодуляция
     // 55,2 → 48 квыб/с в асинхронном цикле занимает по ~2 мс на порцию и
     // тормозит чтение USB (замер: 36 квыб/с вместо 55,6). IQ идут в поток
@@ -1268,6 +1273,7 @@ fn run_osa(
     let mut iq_accum: Vec<u8> = Vec::with_capacity(FFT_BINS * 4 * 2);
     let mut last_data = Instant::now();
     let mut last_stat = Instant::now();
+    let mut last_nudge = Instant::now() - Duration::from_secs(10);
     let mut last_frame_sent = Instant::now() - Duration::from_millis(100);
     let mut total_bytes = 0u64;
     let mut frames_tx = 0u64;
@@ -1376,6 +1382,17 @@ fn run_osa(
             Err(e) => break Err(anyhow::anyhow!(e)),
         };
         if timed_out || n == 0 {
+            // Прибор периодически замирает на несколько секунд. Вместо
+            // перезапуска приёма подталкиваем его: повторяем кадр режима и
+            // таблицы — после этого поток обычно возвращается сам.
+            if sdr_mode && last_data.elapsed() > Duration::from_secs(2) && last_nudge.elapsed() > Duration::from_secs(2) {
+                last_nudge = Instant::now();
+                let _ = osa.send_body(&osa_sdr::pack(&osa_sdr_proto::config_body(center as f64, preamp_on)));
+                for block in 0..8 {
+                    let _ = osa.send_body(&osa_sdr::pack(&osa_sdr_proto::ramp_body(block)));
+                }
+                info!("приёмник #{id}: ОСА103 молчит — повторил кадр режима и таблицы");
+            }
             // прибор раз в минуту замирает на пару секунд по своему усмотрению:
             // это не обрыв, перезапускать приём из-за него нельзя
             if last_data.elapsed() > Duration::from_secs(12) {
