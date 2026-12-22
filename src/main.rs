@@ -451,6 +451,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/admin/config", get(api_admin_get).post(api_admin_set))
         .route("/api/admin/state", get(api_admin_state))
         .route("/ws", get(ws_handler))
+        // страница прибора: /d/0, /d/1 — своё соединение и своё состояние
+        .route("/d/:n", get(page_for_device))
         .fallback_service(ServeDir::new("web"))
         // страница без кеша: иначе браузер держит старый скрипт и правки не видны
         .layer(SetResponseHeaderLayer::overriding(
@@ -772,8 +774,24 @@ async fn api_tune(State(app): State<App>, Json(req): Json<TuneIn>) -> impl IntoR
     Json(serde_json::json!({ "ok": true }))
 }
 
-async fn ws_handler(ws: WebSocketUpgrade, State(app): State<App>) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| ws_loop(socket, app))
+/// Страница конкретного прибора: тот же интерфейс, но соединение и состояние
+/// привязаны к номеру в адресе.
+async fn page_for_device(axum::extract::Path(_n): axum::extract::Path<usize>) -> impl IntoResponse {
+    match tokio::fs::read_to_string("web/index.html").await {
+        Ok(body) => axum::response::Html(body).into_response(),
+        Err(e) => (axum::http::StatusCode::INTERNAL_SERVER_ERROR, format!("нет web/index.html: {e}")).into_response(),
+    }
+}
+
+async fn ws_handler(
+    ws: WebSocketUpgrade,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+    State(app): State<App>,
+) -> impl IntoResponse {
+    // Прибор задаётся адресом страницы и параметром соединения: у каждого
+    // приёмника своё веб-соединение, и чужие кадры в него не попадают.
+    let dev = q.get("dev").and_then(|v| v.parse::<usize>().ok());
+    ws.on_upgrade(move |socket| ws_loop(socket, app, dev))
 }
 
 /// Сообщения основного цикла websocket аудио-потоку (он считает демодуляцию
@@ -950,15 +968,18 @@ fn run_audio_worker(
     }
 }
 
-async fn ws_loop(mut socket: WebSocket, app: App) {
+async fn ws_loop(mut socket: WebSocket, app: App, dev: Option<usize>) {
     let mut frames = app.frames.subscribe();
     let mut ac_rx = app.aircraft.subscribe();
-    // По умолчанию — первый живой приёмник: нулевым может оказаться
-    // отключённый RTL, и тогда звук брался бы из тишины, хотя панорама
-    // приходит общим потоком от работающего прибора.
-    let mut selected: usize = (0..app.receivers.len())
-        .find(|i| app.receivers[*i].status.alive.load(Ordering::Relaxed))
-        .unwrap_or(0);
+    // Прибор берём из адреса страницы. Если его нет — первый живой: нулевым
+    // может оказаться отключённый RTL, и тогда звук шёл бы из тишины, хотя
+    // панорама приходит общим потоком.
+    let mut selected: usize = match dev {
+        Some(d) if d < app.receivers.len() => d,
+        _ => (0..app.receivers.len())
+            .find(|i| app.receivers[*i].status.alive.load(Ordering::Relaxed))
+            .unwrap_or(0),
+    };
     // Звук считается в отдельном потоке (см. run_audio_worker): демодуляция
     // 55,2 → 48 квыб/с в асинхронном цикле занимает по ~2 мс на порцию и
     // тормозит чтение USB (замер: 36 квыб/с вместо 55,6). IQ идут в поток
@@ -970,6 +991,11 @@ async fn ws_loop(mut socket: WebSocket, app: App) {
         tokio::select! {
             frame = frames.recv() => match frame {
                 Ok(bytes) => {
+                    // кадр несёт номер прибора во втором байте: чужие не шлём,
+                    // иначе в одной вкладке смешиваются два приёмника
+                    if bytes.len() > 1 && bytes[1] as usize != selected {
+                        continue;
+                    }
                     if socket.send(Message::Binary(bytes.as_ref().clone().into())).await.is_err() {
                         break;
                     }
@@ -1441,7 +1467,20 @@ fn run_osa(
                 info!("приёмник #{id}: ОСА103 не отдаёт кадров — повторил кадр режима и таблицы");
             }
             if last_data.elapsed() > Duration::from_secs(12) {
-                break Err(anyhow::anyhow!("ОСА103 молчит дольше двенадцати секунд"));
+                light_tries += 1;
+                if light_tries > 2 {
+                    break Err(anyhow::anyhow!("ОСА103 молчит дольше двенадцати секунд"));
+                }
+                warn!("приёмник #{id}: ОСА103 заглох — лёгкий перезапуск (попытка {light_tries})");
+                osa.purge_rx(6);
+                let _ = osa.write_raw(&[0xa5, 0x00, 0x00]);
+                let _ = osa.send_body(&osa_sdr::pack(&osa_sdr_proto::config_body(center as f64, preamp_on)));
+                for block in 0..8 {
+                    let _ = osa.send_body(&osa_sdr::pack(&osa_sdr_proto::ramp_body(block)));
+                }
+                stream = osa_sdr::SampleStream::new();
+                last_data = Instant::now();
+                continue;
             }
             continue;
         }

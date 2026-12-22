@@ -350,6 +350,12 @@
 </div>
 <script>
 const BINS = 2048;
+// Прибор задан адресом страницы (/d/0, /d/1): каждая вкладка — свой прибор,
+// со своим соединением. Без номера сервер сам берёт первый живой.
+const DEV = (() => {
+  const m = location.pathname.match(/^\/d\/(\d+)/);
+  return m ? Number(m[1]) : null;
+})();
 const spectrum = document.getElementById('spectrum');
 const water = document.getElementById('water');
 const band = document.getElementById('band');
@@ -769,7 +775,7 @@ let firstOpen = true;
 connect();
 
 function connect(){
-  const sock = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  const sock = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws' + (DEV !== null ? '?dev=' + DEV : ''));
   sock.binaryType = 'arraybuffer';
   sock.onopen = onOpen;
   sock.onmessage = onMessage;
@@ -1082,6 +1088,17 @@ function refreshStatus(){
       rx.max = s.freq_max || rx.max;
       rx.util = s.util || {kind:'none', freq_hz:0};
     });
+    // У ОСА103 нет управляемого усиления по ВЧ: ползунки уровня и усиления
+    // относятся только к свистку, поэтому для этого прибора они неактивны.
+    const mine = receivers[DEV !== null ? DEV : selected];
+    const isOsa = mine && list.some(s => s.id === mine.id && s.backend === 'osa');
+    if (gainEl) {
+      gainEl.disabled = !!isOsa;
+      gainEl.style.opacity = isOsa ? 0.4 : 1;
+      gainVal.textContent = isOsa ? 'ОСА: фиксировано' : gainVal.textContent;
+    }
+    const lvlEl = document.getElementById('level');
+    if (lvlEl) { lvlEl.disabled = !!isOsa; lvlEl.style.opacity = isOsa ? 0.4 : 1; }
     updateHeader();
     if (typeof syncUtilUi === 'function') syncUtilUi();
     redraw();
