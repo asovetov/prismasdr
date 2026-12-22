@@ -453,6 +453,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/ws", get(ws_handler))
         // страница прибора: /d/0, /d/1 — своё соединение и своё состояние
         .route("/d/:n", get(page_for_device))
+        // общий слой: приборы и журнал с фильтром по прибору
+        .route("/shared", get(shared_page))
         .fallback_service(ServeDir::new("web"))
         // страница без кеша: иначе браузер держит старый скрипт и правки не видны
         .layer(SetResponseHeaderLayer::overriding(
@@ -772,6 +774,15 @@ async fn api_tune(State(app): State<App>, Json(req): Json<TuneIn>) -> impl IntoR
         let _ = rx.cmd.send(Cmd::Gain(g));
     }
     Json(serde_json::json!({ "ok": true }))
+}
+
+/// Общий слой: список приборов и журнал. Потоков IQ тут нет — только сводка,
+/// поэтому он не смешивается с приборами.
+async fn shared_page() -> impl IntoResponse {
+    match tokio::fs::read_to_string("web/shared.html").await {
+        Ok(body) => axum::response::Html(body).into_response(),
+        Err(e) => (axum::http::StatusCode::INTERNAL_SERVER_ERROR, format!("нет web/shared.html: {e}")).into_response(),
+    }
 }
 
 /// Страница конкретного прибора: тот же интерфейс, но соединение и состояние

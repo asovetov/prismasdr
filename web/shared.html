@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Призма SDR — общее</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #14161a; --card: #1c1f24; --line: #2b3038; --fg: #e8eaed;
+    --dim: #9aa0a6; --ok: #4caf7d; --bad: #c05a5a; --accent: #6ea8fe;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; gap: 16px; align-items: baseline; padding: 14px 20px;
+           border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 17px; font-weight: 600; margin: 0; }
+  header a { color: var(--accent); text-decoration: none; font-size: 13px; }
+  main { padding: 18px 20px 40px; max-width: 1100px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em;
+       color: var(--dim); font-weight: 600; margin: 22px 0 10px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .card .name { font-weight: 600; margin-bottom: 2px; }
+  .card .dev { color: var(--dim); font-size: 12px; margin-bottom: 8px; }
+  .card .row { display: flex; justify-content: space-between; font-size: 13px; padding: 2px 0; }
+  .card .row span:last-child { color: var(--dim); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+  .on { background: var(--ok); } .off { background: var(--bad); }
+  .toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+  select, button { background: var(--card); color: var(--fg); border: 1px solid var(--line);
+                   border-radius: 6px; padding: 6px 9px; font: inherit; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--dim); font-weight: 500; }
+  td.mono { font-variant-numeric: tabular-nums; }
+  .empty { color: var(--dim); padding: 14px 2px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Призма SDR — общее</h1>
+  <a href="/">к приборам</a>
+</header>
+<main>
+  <h2>Приборы</h2>
+  <div class="cards" id="cards"></div>
+
+  <h2>Журнал</h2>
+  <div class="toolbar">
+    <label for="devSel">прибор:</label>
+    <select id="devSel"><option value="all">все</option></select>
+    <label for="kindSel">вид:</label>
+    <select id="kindSel">
+      <option value="all">все</option>
+      <option value="aircraft">самолёты</option>
+      <option value="aprs">APRS</option>
+      <option value="pocsag">пейджер</option>
+      <option value="ft8">FT8</option>
+    </select>
+    <button id="reload">обновить</button>
+  </div>
+  <table>
+    <thead><tr><th>время</th><th>прибор</th><th>вид</th><th>частота</th><th>кто</th><th>текст</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div class="empty" id="empty" hidden>пока пусто</div>
+</main>
+<script>
+let devices = [];
+
+const fmtHz = hz => {
+  if (!hz) return '—';
+  if (hz >= 1e9) return (hz / 1e9).toFixed(6) + ' МГц';
+  if (hz >= 1e6) return (hz / 1e6).toFixed(4) + ' МГц';
+  return (hz / 1e3).toFixed(1) + ' кГц';
+};
+const devName = id => {
+  const d = devices.find(x => x.id === id);
+  return d ? d.name : '—';
+};
+
+function renderDevices(list) {
+  devices = list;
+  const box = document.getElementById('cards');
+  box.innerHTML = '';
+  for (const d of list) {
+    const el = document.createElement('div');
+    el.className = 'card';
+    el.innerHTML = `
+      <div class="name"><span class="dot ${d.alive ? 'on' : 'off'}"></span>${d.name}</div>
+      <div class="dev">${d.device || d.backend}</div>
+      <div class="row"><span>частота</span><span>${fmtHz(d.center_hz)}</span></div>
+      <div class="row"><span>полоса</span><span>${d.rate_hz ? (d.rate_hz / 1000).toFixed(1) + ' кГц' : '—'}</span></div>
+      <div class="row"><span>диапазон</span><span>${d.freq_min ? fmtHz(d.freq_min) + ' — ' + fmtHz(d.freq_max) : '—'}</span></div>
+      <div class="row" style="margin-top:8px"><a href="/d/${d.id}" style="color:var(--accent);text-decoration:none">открыть прибор →</a></div>`;
+    box.appendChild(el);
+  }
+  const sel = document.getElementById('devSel');
+  const keep = sel.value;
+  sel.innerHTML = '<option value="all">все</option>' +
+    list.map(d => `<option value="${d.id}">${d.name}</option>`).join('');
+  sel.value = keep;
+}
+
+function renderJournal(events) {
+  const dev = document.getElementById('devSel').value;
+  const kind = document.getElementById('kindSel').value;
+  const rows = events.filter(e =>
+    (dev === 'all' || String(e.rx) === dev) && (kind === 'all' || e.kind === kind));
+  const body = document.getElementById('rows');
+  body.innerHTML = rows.slice(0, 300).map(e => {
+    const t = new Date(e.ts * 1000).toLocaleTimeString('ru-RU');
+    return `<tr><td class="mono">${t}</td><td>${devName(e.rx)}</td><td>${e.kind}</td>` +
+           `<td class="mono">${fmtHz(e.freq_hz)}</td><td class="mono">${e.id || ''}</td>` +
+           `<td>${(e.text || '').replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]))}</td></tr>`;
+  }).join('');
+  document.getElementById('empty').hidden = rows.length > 0;
+}
+
+let journalCache = [];
+function loadJournal() {
+  fetch('/api/journal?limit=400').then(r => r.json()).then(j => {
+    journalCache = j.events || [];
+    renderJournal(journalCache);
+  }).catch(() => {});
+}
+function loadDevices() {
+  fetch('/api/status').then(r => r.json()).then(renderDevices).catch(() => {});
+}
+
+document.getElementById('devSel').onchange = () => renderJournal(journalCache);
+document.getElementById('kindSel').onchange = () => renderJournal(journalCache);
+document.getElementById('reload').onclick = () => { loadDevices(); loadJournal(); };
+
+loadDevices(); loadJournal();
+setInterval(loadDevices, 3000);
+setInterval(loadJournal, 15000);
+</script>
+</body>
+</html>

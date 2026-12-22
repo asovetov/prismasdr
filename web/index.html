@@ -889,10 +889,16 @@ function onMessage(ev) {
 
 fetch('/api/status').then(r=>r.json()).then(list=>{
   buildStrip(list);
+  // страница прибора: работаем с тем прибором, что в адресе, а не с первым
+  if (DEV !== null && receivers[DEV]) selected = DEV;
+  refreshStatus();
   drawSpectrum();
   drawWater();
   drawBand();
 });
+// состояние приборов (в том числе какие ползунки доступны) обновляем сами,
+// не дожидаясь смены полосы захвата
+setInterval(refreshStatus, 5000);
 
 function saveState(){
   try {
@@ -1090,6 +1096,9 @@ function refreshStatus(){
     });
     // У ОСА103 нет управляемого усиления по ВЧ: ползунки уровня и усиления
     // относятся только к свистку, поэтому для этого прибора они неактивны.
+    // страница прибора всегда работает со своим прибором, даже если
+    // список приёмников пришёл позже первого кадра
+    if (DEV !== null && DEV < receivers.length) selected = DEV;
     const mine = receivers[DEV !== null ? DEV : selected];
     const isOsa = mine && list.some(s => s.id === mine.id && s.backend === 'osa');
     if (gainEl) {
