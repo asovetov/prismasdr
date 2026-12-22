@@ -12,6 +12,7 @@ mod dsp;
 mod external;
 mod journal;
 mod osa103;
+mod osa_sdr_proto;
 mod osa_sdr;
 mod pocsag;
 mod rtl;
@@ -1232,13 +1233,30 @@ fn run_osa(
         dinfo.version, dinfo.flags
     );
 
-    // Стартовые кадры HDSDR/ExtIO: a2, 8 таблиц DSP и частота, как в захвате.
-    osa.send_body(&osa_sdr::pack(&osa_sdr::start_body_with(false))).map_err(|e| anyhow::anyhow!(e))?;
-    for slot in 0..8 {
-        std::thread::sleep(Duration::from_millis(1));
-        osa.send_body(&osa_sdr::table_body(slot)).map_err(|e| anyhow::anyhow!(e))?;
+    // Запуск SDR-режима: кадр конфигурации типа 0x03 и восемь таблиц типа 0x01.
+    // Без таблиц прибор поток не начинает; без кадра 0x03 он остаётся в режиме
+    // анализатора и отдаёт вещественный поток вместо пар I/Q (этим мы и мучились).
+    // Старый путь с кадром типа 0x04 остаётся под PRISMA_OSA_OLDINIT=1.
+    let sdr_mode = std::env::var("PRISMA_OSA_OLDINIT").is_err();
+    let mut preamp_on = false;
+    if sdr_mode {
+        osa.send_body(&osa_sdr::pack(&osa_sdr_proto::config_body(center as f64, preamp_on)))
+            .map_err(|e| anyhow::anyhow!(e))?;
+        for block in 0..8 {
+            std::thread::sleep(Duration::from_millis(1));
+            osa.send_body(&osa_sdr::pack(&osa_sdr_proto::ramp_body(block)))
+                .map_err(|e| anyhow::anyhow!(e))?;
+        }
+        info!("приёмник #{id}: ОСА103 — отправлен кадр SDR-режима (0x03) и 8 таблиц");
+    } else {
+        // Стартовые кадры HDSDR/ExtIO: a2 (режим анализатора), 8 таблиц DSP.
+        osa.send_body(&osa_sdr::pack(&osa_sdr::start_body_with(false))).map_err(|e| anyhow::anyhow!(e))?;
+        for slot in 0..8 {
+            std::thread::sleep(Duration::from_millis(1));
+            osa.send_body(&osa_sdr::table_body(slot)).map_err(|e| anyhow::anyhow!(e))?;
+        }
+        osa.set_freq_sdr(center).map_err(|e| anyhow::anyhow!(e))?;
     }
-    osa.set_freq_sdr(center).map_err(|e| anyhow::anyhow!(e))?;
 
     let mut spectrum = dsp::Spectrum::new(FFT_BINS);
     spectrum.set_iq16(true);
@@ -1286,7 +1304,16 @@ fn run_osa(
             match cmd {
                 Cmd::Center(hz) => pending_center = Some(hz),
                 Cmd::Preamp(on) => {
-                    match osa.set_preamp(on) {
+                    let set = if sdr_mode {
+                        preamp_on = on;
+                        osa.send_body(&osa_sdr::pack(&osa_sdr_proto::config_body(
+                            center as f64,
+                            on,
+                        )))
+                    } else {
+                        osa.set_preamp(on)
+                    };
+                    match set {
                         Ok(()) => {
                             status.preamp.store(on, O::Relaxed);
                             info!("приёмник #{id}: предусилитель {}", if on { "включён" } else { "выключен" });
@@ -1312,7 +1339,15 @@ fn run_osa(
                     );
                     last_apply = Instant::now();
                 } else {
-                    match osa.set_freq_sdr(hz) {
+                    let tune = if sdr_mode {
+                        osa.send_body(&osa_sdr::pack(&osa_sdr_proto::config_body(
+                            hz as f64,
+                            preamp_on,
+                        )))
+                    } else {
+                        osa.set_freq_sdr(hz)
+                    };
+                    match tune {
                         Ok(()) => {
                             center = hz;
                             status.center_hz.store(hz, O::Relaxed);
