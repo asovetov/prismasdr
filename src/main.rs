@@ -201,70 +201,6 @@ struct App {
     config: Arc<Mutex<config::AppConfig>>,
 }
 
-/// Запись живого потока в файл по кнопке — чтобы потом разбирать на столе,
-/// а не гадать по картинке.
-mod rec {
-    use std::fs::File;
-    use std::io::Write;
-    use std::sync::atomic::{AtomicI64, Ordering};
-    use std::sync::{Mutex, OnceLock};
-
-    /// Что именно пишем: поток IQ, кадры панорамы или звук.
-    #[derive(Clone, Copy)]
-    pub enum Kind { Iq, Spec, Audio }
-
-    static UNTIL: AtomicI64 = AtomicI64::new(0);
-    static IQ: OnceLock<Mutex<Option<File>>> = OnceLock::new();
-    static SPEC: OnceLock<Mutex<Option<File>>> = OnceLock::new();
-    static AUDIO: OnceLock<Mutex<Option<File>>> = OnceLock::new();
-
-    fn now() -> i64 {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0)
-    }
-
-    fn slot(k: Kind) -> &'static Mutex<Option<File>> {
-        match k {
-            Kind::Iq => IQ.get_or_init(|| Mutex::new(None)),
-            Kind::Spec => SPEC.get_or_init(|| Mutex::new(None)),
-            Kind::Audio => AUDIO.get_or_init(|| Mutex::new(None)),
-        }
-    }
-
-    /// Начать запись всех трёх потоков. Длительность ограничена 300 с.
-    pub fn start(seconds: i64) -> std::io::Result<Vec<String>> {
-        let stamp = now();
-        let mut paths = Vec::new();
-        for (k, name) in [(Kind::Iq, "iq"), (Kind::Spec, "spec"), (Kind::Audio, "audio")] {
-            let path = format!("/tmp/prisma-{name}-{stamp}.bin");
-            let f = File::create(&path)?;
-            *slot(k).lock().unwrap() = Some(f);
-            paths.push(path);
-        }
-        UNTIL.store(stamp + seconds.clamp(1, 300), Ordering::Relaxed);
-        Ok(paths)
-    }
-
-    pub fn active() -> bool {
-        UNTIL.load(Ordering::Relaxed) > now()
-    }
-
-    /// Пишем с длиной впереди — так же, как устроен дамп потока IQ.
-    pub fn write(k: Kind, bytes: &[u8]) {
-        if !active() {
-            return;
-        }
-        if let Ok(mut g) = slot(k).lock() {
-            if let Some(f) = g.as_mut() {
-                let _ = f.write_all(&(bytes.len() as u32).to_le_bytes());
-                let _ = f.write_all(bytes);
-            }
-        }
-    }
-}
-
 enum Cmd {
     Center(u32),
     Gain(f64),
@@ -519,7 +455,6 @@ async fn main() -> anyhow::Result<()> {
         .route("/d/:n", get(page_for_device))
         // общий слой: приборы и журнал с фильтром по прибору
         .route("/shared", get(shared_page))
-        .route("/api/record", get(api_record))
         .fallback_service(ServeDir::new("web"))
         // страница без кеша: иначе браузер держит старый скрипт и правки не видны
         .layer(SetResponseHeaderLayer::overriding(
@@ -841,16 +776,6 @@ async fn api_tune(State(app): State<App>, Json(req): Json<TuneIn>) -> impl IntoR
     Json(serde_json::json!({ "ok": true }))
 }
 
-/// Запись потока по кнопке: /api/record?seconds=20
-async fn api_record(Query(q): Query<std::collections::HashMap<String, String>>) -> impl IntoResponse {
-    let secs = q.get("seconds").and_then(|v| v.parse::<i64>().ok()).unwrap_or(20);
-    match rec::start(secs) {
-        Ok(paths) => axum::Json(serde_json::json!({"ok": true, "files": paths, "seconds": secs})).into_response(),
-        Err(e) => (axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                   axum::Json(serde_json::json!({"ok": false, "error": e.to_string()}))).into_response(),
-    }
-}
-
 /// Общий слой: список приборов и журнал. Потоков IQ тут нет — только сводка,
 /// поэтому он не смешивается с приборами.
 async fn shared_page() -> impl IntoResponse {
@@ -1046,7 +971,6 @@ fn run_audio_worker(
             let samples: Vec<f32> = waiting.drain(..960).collect();
             let center = status.center_hz.load(Ordering::Relaxed);
             let frame = audio::pack_audio(center, &samples);
-            rec::write(rec::Kind::Audio, &frame);
             if out.try_send(frame).is_err() {
                 // клиент не успевает забирать — кадр выбрасываем, не копим
                 break;
@@ -1384,7 +1308,6 @@ fn run_osa(
     spectrum.set_iq16(true);
     // Окно БПФ в 16-битной квадратуре: 4 байта на пару (I i16 LE, Q i16 LE)
     let mut iq_accum: Vec<u8> = Vec::with_capacity(FFT_BINS * 4 * 2);
-    let (mut dc_i, mut dc_q) = (0.0f32, 0.0f32);
     let mut last_data = Instant::now();
     let mut last_stat = Instant::now();
     let mut last_nudge = Instant::now() - Duration::from_secs(10);
@@ -1500,7 +1423,7 @@ fn run_osa(
             // Прибор периодически замирает на несколько секунд. Вместо
             // перезапуска приёма подталкиваем его: повторяем кадр режима и
             // таблицы — после этого поток обычно возвращается сам.
-            if sdr_mode && std::env::var("PRISMA_OSA_NONUDGE").is_err() && last_data.elapsed() > Duration::from_secs(2) && last_nudge.elapsed() > Duration::from_secs(2) {
+            if sdr_mode && last_data.elapsed() > Duration::from_secs(2) && last_nudge.elapsed() > Duration::from_secs(2) {
                 last_nudge = Instant::now();
                 let _ = osa.send_body(&osa_sdr::pack(&osa_sdr_proto::config_body(center as f64, preamp_on)));
                 for block in 0..8 {
@@ -1531,7 +1454,6 @@ fn run_osa(
             }
             continue;
         }
-        rec::write(rec::Kind::Iq, &raw[..n]);
         total_bytes += n as u64;
         // разбор потока прибора: PRISMA_OSA_RAWDUMP=файл сохраняет сырые
         // посылки USB до снятия служебных байт
@@ -1547,7 +1469,7 @@ fn run_osa(
         if samples.is_empty() {
             // Байты идут, а кадров нет — прибор замолчал на уровне потока.
             // Повторяем кадр режима с таблицами, не дожидаясь перезапуска.
-            if sdr_mode && std::env::var("PRISMA_OSA_NONUDGE").is_err() && last_data.elapsed() > Duration::from_secs(2) && last_nudge.elapsed() > Duration::from_secs(3) {
+            if sdr_mode && last_data.elapsed() > Duration::from_secs(2) && last_nudge.elapsed() > Duration::from_secs(3) {
                 last_nudge = Instant::now();
                 let _ = osa.send_body(&osa_sdr::pack(&osa_sdr_proto::config_body(center as f64, preamp_on)));
                 for block in 0..8 {
@@ -1687,7 +1609,7 @@ fn run_osa(
         // каналов около нуля, СКО разные) — их надо отдавать как есть, без
         // восстановления вещественного сигнала: иначе квадратура разрушается.
         // Старый путь (real_to_iq) нужен только для кадра анализатора 0x04.
-        let mut chunk = if sdr_mode {
+        let chunk = if sdr_mode {
             let mut out = Vec::with_capacity(samples.len() * 2);
             for v in samples {
                 out.extend_from_slice(&v.to_le_bytes());
@@ -1698,22 +1620,6 @@ fn run_osa(
         };
         // диагностика выхода: у одностороннего аналитического сигнала I и Q
         // по определению в квадратуре (корреляция по порции не показательна),
-        // Постоянная составляющая АЦП даёт столб ровно в центре настройки и
-        // его зеркала — на LPD-каналах, где несущих нет вовсе, это видно
-        // особенно ясно. Вычитаем медленно плывущее среднее (около 1 Гц).
-        if std::env::var("PRISMA_OSA_NODC").is_err() {
-            const A: f32 = 0.0005;
-            for c in chunk.chunks_exact_mut(4) {
-                let i = i16::from_le_bytes([c[0], c[1]]) as f32;
-                let q = i16::from_le_bytes([c[2], c[3]]) as f32;
-                dc_i += (i - dc_i) * A;
-                dc_q += (q - dc_q) * A;
-                let xi = (i - dc_i).clamp(-32768.0, 32767.0) as i16;
-                let xq = (q - dc_q).clamp(-32768.0, 32767.0) as i16;
-                c[0..2].copy_from_slice(&xi.to_le_bytes());
-                c[2..4].copy_from_slice(&xq.to_le_bytes());
-            }
-        }
         // поэтому смотрим СКО I и Q и сколько кадров отбраковано гейтом
         {
             use std::sync::atomic::AtomicU64;
@@ -1735,17 +1641,15 @@ fn run_osa(
                     cqq += b * b;
                     ciq += a * b;
                 }
-                let corr = ciq / ((cii * cqq).sqrt().max(1.0));
+                let _ = ciq;
                 let k = N.fetch_add(1, O::Relaxed);
                 if k % 200 == 0 {
                     info!(
-                        "ОСА выход: СКО I {:.0} Q {:.0}, связь I/Q {:+.2}, АРУ {:.2}, кадров {} (укороченных {}, отбраковано {}, пустых {}, у рельса {})",
+                        "ОСА выход: СКО I {:.0} Q {:.0}, АРУ {:.2}, кадров {} (отбраковано {}, пустых {}, у рельса {})",
                         (cii / n).sqrt(),
                         (cqq / n).sqrt(),
-                        corr,
                         osa_state.gain,
                         osa_state.frames_out,
-                        stream.short_frames,
                         osa_state.frames_gated,
                         osa_state.frames_empty,
                         osa_state.frames_rail
@@ -1780,7 +1684,6 @@ fn run_osa(
                 status.rate_hz.load(O::Relaxed),
                 bins,
             ));
-            rec::write(rec::Kind::Spec, &frame);
             let _ = frames.send(frame);
         }
         if last_stat.elapsed() >= Duration::from_secs(5) {

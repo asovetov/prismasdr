@@ -412,10 +412,8 @@ impl Channel {
             // приходит на десятки дБ ниже полной шкалы — подтягиваем к
             // целевому уровню с запасом до 300 (≈50 дБ).
             let gain = if matches!(self.mode, Mode::Am | Mode::Usb | Mode::Lsb | Mode::Cw) {
-                // медленная атака (около 60 мс) и мягкий потолок: быстрая
-                // АРУ на сильном сигнале качала усиление и давала «резонанс»
-                self.agc = self.agc * 0.9995 + sample.abs() * 0.0005;
-                (0.25 / self.agc.max(1e-6)).clamp(1.0, 120.0)
+                self.agc = self.agc * 0.995 + sample.abs() * 0.005;
+                (0.25 / self.agc.max(1e-6)).clamp(1.0, 300.0)
             } else {
                 1.0
             };
