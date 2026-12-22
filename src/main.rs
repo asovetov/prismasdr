@@ -1274,6 +1274,7 @@ fn run_osa(
     let mut last_data = Instant::now();
     let mut last_stat = Instant::now();
     let mut last_nudge = Instant::now() - Duration::from_secs(10);
+    let mut light_tries = 0u32;
     let mut last_frame_sent = Instant::now() - Duration::from_millis(100);
     let mut total_bytes = 0u64;
     let mut frames_tx = 0u64;
@@ -1396,7 +1397,23 @@ fn run_osa(
             // прибор раз в минуту замирает на пару секунд по своему усмотрению:
             // это не обрыв, перезапускать приём из-за него нельзя
             if last_data.elapsed() > Duration::from_secs(12) {
-                break Err(anyhow::anyhow!("ОСА103 молчит дольше двенадцати секунд"));
+                // Лёгкое восстановление: сброс буферов USB и повторный запуск
+                // без перезаливки ПЛИС. Полный перезапуск стоит 4,6 с на
+                // битстрим, а поток обычно возвращается и без него.
+                light_tries += 1;
+                if light_tries > 2 {
+                    break Err(anyhow::anyhow!("ОСА103 молчит дольше двенадцати секунд"));
+                }
+                warn!("приёмник #{id}: ОСА103 заглох — лёгкий перезапуск (попытка {light_tries})");
+                osa.purge_rx(6);
+                let _ = osa.write_raw(&[0xa5, 0x00, 0x00]);
+                let _ = osa.send_body(&osa_sdr::pack(&osa_sdr_proto::config_body(center as f64, preamp_on)));
+                for block in 0..8 {
+                    let _ = osa.send_body(&osa_sdr::pack(&osa_sdr_proto::ramp_body(block)));
+                }
+                stream = osa_sdr::SampleStream::new();
+                last_data = Instant::now();
+                continue;
             }
             continue;
         }
@@ -1413,6 +1430,16 @@ fn run_osa(
         stream.push_packet(&raw[..n]);
         let samples = stream.drain_samples();
         if samples.is_empty() {
+            // Байты идут, а кадров нет — прибор замолчал на уровне потока.
+            // Повторяем кадр режима с таблицами, не дожидаясь перезапуска.
+            if sdr_mode && last_data.elapsed() > Duration::from_secs(2) && last_nudge.elapsed() > Duration::from_secs(3) {
+                last_nudge = Instant::now();
+                let _ = osa.send_body(&osa_sdr::pack(&osa_sdr_proto::config_body(center as f64, preamp_on)));
+                for block in 0..8 {
+                    let _ = osa.send_body(&osa_sdr::pack(&osa_sdr_proto::ramp_body(block)));
+                }
+                info!("приёмник #{id}: ОСА103 не отдаёт кадров — повторил кадр режима и таблицы");
+            }
             if last_data.elapsed() > Duration::from_secs(12) {
                 break Err(anyhow::anyhow!("ОСА103 молчит дольше двенадцати секунд"));
             }
