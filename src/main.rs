@@ -788,7 +788,11 @@ async fn api_aircraft(
 }
 
 async fn api_tune(State(app): State<App>, Json(req): Json<TuneIn>) -> impl IntoResponse {
-    let id = req.receiver.unwrap_or(0);
+    // Прибор обязателен: с несколькими устройствами молчаливое «нулевое по
+    // умолчанию» означало бы настройку не того приёмника.
+    let Some(id) = req.receiver else {
+        return Json(serde_json::json!({ "ok": false, "reason": "не указан приёмник" }));
+    };
     let Some(rx) = app.receivers.iter().find(|r| r.id == id) else {
         return Json(serde_json::json!({ "ok": false, "reason": "нет такого приёмника" }));
     };
@@ -1510,12 +1514,12 @@ fn run_osa(
             }
             // прибор раз в минуту замирает на пару секунд по своему усмотрению:
             // это не обрыв, перезапускать приём из-за него нельзя
-            if last_data.elapsed() > Duration::from_secs(12) {
+            if last_data.elapsed() > Duration::from_secs(4) {
                 // Лёгкое восстановление: сброс буферов USB и повторный запуск
                 // без перезаливки ПЛИС. Полный перезапуск стоит 4,6 с на
                 // битстрим, а поток обычно возвращается и без него.
                 light_tries += 1;
-                if light_tries > 2 {
+                if light_tries > 1 {
                     break Err(anyhow::anyhow!("ОСА103 молчит дольше двенадцати секунд"));
                 }
                 warn!("приёмник #{id}: ОСА103 заглох — лёгкий перезапуск (попытка {light_tries})");
@@ -1555,9 +1559,9 @@ fn run_osa(
                 }
                 info!("приёмник #{id}: ОСА103 не отдаёт кадров — повторил кадр режима и таблицы");
             }
-            if last_data.elapsed() > Duration::from_secs(12) {
+            if last_data.elapsed() > Duration::from_secs(4) {
                 light_tries += 1;
-                if light_tries > 2 {
+                if light_tries > 1 {
                     break Err(anyhow::anyhow!("ОСА103 молчит дольше двенадцати секунд"));
                 }
                 warn!("приёмник #{id}: ОСА103 заглох — лёгкий перезапуск (попытка {light_tries})");

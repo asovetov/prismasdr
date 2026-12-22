@@ -371,7 +371,7 @@ const strip = document.getElementById('strip');
 let receivers = [];
 let bookmarks = [];
 
-fetch('bookmarks.json').then(r=>r.json()).then(list=>{
+fetch('/bookmarks.json').then(r=>r.json()).then(list=>{
   bookmarks = list.filter(b=>b && b.hz);
   drawSpectrum();
 }).catch(()=>{});
@@ -517,6 +517,7 @@ function buildStrip(list){
     strip.appendChild(el);
     return {
       id: s.id, name: s.name, canvas: cv, item: el,
+      freq_min: s.freq_min, freq_max: s.freq_max, backend: s.backend,
       spec: new Float32Array(BINS).fill(-110),
       center: s.center_hz, rate: s.rate_hz || 2400000,
       min: s.freq_min || 24e6, max: s.freq_max || 1766e6,
@@ -1108,6 +1109,7 @@ function refreshStatus(){
     }
     const lvlEl = document.getElementById('level');
     if (lvlEl) { lvlEl.disabled = !!isOsa; lvlEl.style.opacity = isOsa ? 0.4 : 1; }
+    if (typeof renderPresets === 'function') renderPresets();
     updateHeader();
     if (typeof syncUtilUi === 'function') syncUtilUi();
     redraw();
@@ -1271,7 +1273,14 @@ function renderPresets(){
   const box = document.getElementById('presets');
   if (!box) return;
   box.innerHTML = '';
+  // Закладки зависят от прибора: у ОСА103 это 4 Гц…350 МГц (в интерфейсе
+  // держим 200 МГц), и предлагать ему 70 см бессмысленно — там он отдаёт
+  // узор из столбов. Что прибор не умеет, того в списке нет.
+  const rxNow = receivers[DEV !== null ? DEV : selected] || {};
+  const lo = Number(rxNow.freq_min) || 0;
+  const hi = Number(rxNow.freq_max) || 0;
   presets.forEach(p=>{
+    if (hi && (p.hz < lo || p.hz > hi)) return;
     const b = document.createElement('button');
     b.textContent = `${p.name} · ${(p.hz/1e6).toFixed(3)}`;
     b.dataset.hz = p.hz;
@@ -1281,7 +1290,7 @@ function renderPresets(){
   });
 }
 
-fetch('api/presets').then(r=>r.json()).then(list=>{
+fetch('/api/presets').then(r=>r.json()).then(list=>{
   presets = list || [];
   renderPresets();
 }).catch(()=>{});
