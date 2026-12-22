@@ -1718,6 +1718,28 @@ fn run_osa(
                 c[2..4].copy_from_slice(&xq.to_le_bytes());
             }
         }
+        // Кадр «у рельса» (АЦП прибора ушёл в насыщение) — это импульс
+        // постоянки: в спектре он поднимает центр на десятки дБ и сбрасывает
+        // водопад. Такие порции не пускаем ни в панораму, ни в звук.
+        if sdr_mode {
+            let mut rail = 0usize;
+            let mut total = 0usize;
+            for c in chunk.chunks_exact(4) {
+                total += 1;
+                let i = i16::from_le_bytes([c[0], c[1]]);
+                let q = i16::from_le_bytes([c[2], c[3]]);
+                if i.abs() >= 31_800 || q.abs() >= 31_800 {
+                    rail += 1;
+                }
+            }
+            if total > 64 && rail * 2 > total {
+                let n = chunk.len();
+                chunk.clear();
+                chunk.resize(n, 0);
+                dc_i = 0.0;
+                dc_q = 0.0;
+            }
+        }
         // поэтому смотрим СКО I и Q и сколько кадров отбраковано гейтом
         {
             use std::sync::atomic::AtomicU64;

@@ -127,8 +127,9 @@ pub fn pack_frame(rx_id: u8, center_hz: u32, rate_hz: u32, bins: &[f32]) -> Vec<
     out.extend_from_slice(&(bins.len() as u16).to_le_bytes());
     out.push(0);
     for &db in bins {
-        // −100…−20 дБ → 0…255
-        let v = ((db + 100.0) / 80.0 * 255.0).clamp(0.0, 255.0) as u8;
+        // −110…0 дБ → 0…255. Раньше верх шкалы был −20 дБ, и всё сильнее
+        // этого рисовалось сплошным столбом на всю высоту.
+        let v = ((db + 110.0) / 110.0 * 255.0).clamp(0.0, 255.0) as u8;
         out.push(v);
     }
     out
