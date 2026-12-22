@@ -1112,7 +1112,11 @@ function refreshStatus(){
     if (typeof renderPresets === 'function') renderPresets();
     updateHeader();
     if (typeof syncUtilUi === 'function') syncUtilUi();
-    redraw();
+    // Полный redraw() обнуляет историю водопада (сбрасывает img), а этот
+    // опрос идёт раз в 5 секунд — картинка мигала. Обновляем только то, что
+    // зависит от состояния приборов.
+    drawSpectrum();
+    drawBand();
   }).catch(()=>{});
 }
 
