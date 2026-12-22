@@ -1630,7 +1630,11 @@ fn run_osa(
         // байтам плавает на ±15 тыс. и каждый раз пересчитывал ось частот,
         // из-за чего панорама «тикала» в сторону. Поэтому в этом режиме шкалу
         // не трогаем: она постоянна.
-        if !sdr_mode && rate_last.elapsed() >= Duration::from_secs(4) {
+        // Ставку меряем и в SDR-режиме: зашитые 65 104 расходятся с фактом
+        // почти на 0,7 %, и демодулятор медленно уводит тон в сторону
+        // («нарастающий резонанс»). Ось частот при этом не дёргаем — она
+        // берётся из первого замера, а не из каждого.
+        if rate_last.elapsed() >= Duration::from_secs(4) {
             let dt = rate_last.elapsed().as_secs_f64();
             let dp = measure_pairs - rate_pairs_last;
             rate_last = Instant::now();
@@ -1756,6 +1760,12 @@ fn run_osa(
         // в звук и декодеры — каждую порцию сразу, без ожидания окна БПФ;
         // накопленный до замера ставки буфер уходит в звук одной порцией
         // только при первом замере; здесь уже обычная порция
+        if let Ok(path) = std::env::var("PRISMA_OSA_IQDUMP") {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+                let _ = f.write_all(&chunk);
+            }
+        }
         if cur_rate.is_some() {
             let piece = chunk.clone();
             let _ = iq.send(Arc::new(piece));
