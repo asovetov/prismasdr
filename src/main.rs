@@ -1198,8 +1198,12 @@ fn run_osa(
     let t_fw = Instant::now();
     osa.start_sdr(osa_sdr::FPGA_FW).map_err(|e| anyhow::anyhow!(e))?;
     osa.write_raw(&[0xa5, 0x00, 0x00]).map_err(|e| anyhow::anyhow!(e))?;
-    // команда режима: в записи HDSDR идёт сразу после a5 00 00
-    osa.send_body(&osa_sdr::pack(&osa_sdr::mode_body(center))).map_err(|e| anyhow::anyhow!(e))?;
+    // Кадр типа 0x04 — режим анализатора. В SDR-режиме его не шлём: именно он
+    // оставлял прибор на вещественном потоке вместо пар I/Q.
+    let sdr_mode0 = std::env::var("PRISMA_OSA_OLDINIT").is_err();
+    if !sdr_mode0 {
+        osa.send_body(&osa_sdr::pack(&osa_sdr::mode_body(center))).map_err(|e| anyhow::anyhow!(e))?;
+    }
     info!("приёмник #{id}: ОСА103: битстрим ПЛИС залит за {:.2} с, ждём ответа прибора", t_fw.elapsed().as_secs_f32());
 
     let mut stream = osa_sdr::SampleStream::new();
