@@ -6,6 +6,9 @@ pub struct Spectrum {
     n: usize,
     fft: std::sync::Arc<dyn rustfft::Fft<f32>>,
     window: Vec<f32>,
+    /// Сумма отсчётов окна: нужна для нормировки, чтобы тон полной шкалы
+    /// читался как 0 дБ, а не как −6.
+    window_sum: f32,
     buf: Vec<Complex32>,
     smoothed: Vec<f32>,
     scratch: Vec<Complex32>,
@@ -23,13 +26,15 @@ impl Spectrum {
                 let x = i as f32 / (n as f32 - 1.0);
                 0.5 - 0.5 * (std::f32::consts::TAU * x).cos()
             })
-            .collect();
+            .collect::<Vec<f32>>();
+        let window_sum: f32 = window.iter().sum();
         Self {
             n,
             fft,
             window,
+            window_sum,
             buf: vec![Complex32::new(0.0, 0.0); n],
-            smoothed: vec![-120.0; n],
+            smoothed: vec![-100.0; n],
             scratch: Vec::new(),
             iq16: false,
         }
@@ -103,7 +108,11 @@ impl Spectrum {
         for i in 0..self.n {
             let src = (i + half) % self.n;
             let mag = self.buf[src].norm();
-            let mut db = 20.0 * (mag / self.n as f32).max(1e-9).log10();
+            // Нормируем на сумму окна, а не на число отсчётов: у Ханна
+            // сумма половина длины, и тон полной шкалы раньше читался как
+            // −6 дБ, а весь спектр был занижен.
+            let wsum = if self.window_sum > 0.0 { self.window_sum } else { self.n as f32 };
+            let mut db = 20.0 * (mag / wsum).max(1e-9).log10();
             if !db.is_finite() { db = -100.0; }
             // нижний предел — как в 8-битном тракте: тишина АЦП (~-96 дБ в
             // шкале 16-бит) не должна упираться в -120 и уходить в -100 при
