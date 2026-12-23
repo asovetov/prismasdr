@@ -972,7 +972,66 @@ function tuneFromCanvas(canvas, e){
   freqEl.textContent = fmt(rx.center + offsetHz);
   sendControl();
 }
-spectrum.addEventListener('click', e=> tuneFromCanvas(spectrum, e));
+// Границы полосы можно тянуть прямо на панораме: захват у самой границы
+// двигает границу, обычный клик — маркер. Так не приходится лезть в поля
+// ввода, а маркер остаётся на месте.
+let dragEdge = null;   // 'low' | 'high' | null
+let dragMoved = false;
+
+function bandEdgesX(){
+  const rx = cur(); if (!rx) return null;
+  const w = spectrum.getBoundingClientRect().width;
+  const listen = rx.center + offsetHz;
+  const b = window.__band || { low: -1200, high: 1200 };
+  return { listenX: hzToX(listen, w), lowX: hzToX(listen + b.low, w), highX: hzToX(listen + b.high, w), w };
+}
+
+spectrum.addEventListener('pointerdown', e=>{
+  const ed = bandEdgesX();
+  if (!ed) return;
+  const x = e.clientX - spectrum.getBoundingClientRect().left;
+  const near = 8;
+  if (Math.abs(x - ed.lowX) < near) dragEdge = 'low';
+  else if (Math.abs(x - ed.highX) < near) dragEdge = 'high';
+  dragMoved = false;
+  if (dragEdge) spectrum.setPointerCapture(e.pointerId);
+});
+
+spectrum.addEventListener('pointermove', e=>{
+  if (!dragEdge) return;
+  const rx = cur(); if (!rx) return;
+  const r = spectrum.getBoundingClientRect();
+  const hz = xToHz(e.clientX - r.left, r.width);
+  const rel = Math.round(hz - (rx.center + offsetHz));
+  const b = window.__band || { low: -1200, high: 1200 };
+  let low = b.low, high = b.high;
+  if (dragEdge === 'low') low = Math.min(rel, high - 50);
+  else high = Math.max(rel, low + 50);
+  const lim = rx.rate / 2 - 100;
+  low = Math.max(-lim, Math.min(low, lim));
+  high = Math.max(-lim, Math.min(high, lim));
+  document.getElementById('bwLow').value = low;
+  document.getElementById('bwHigh').value = high;
+  pushFilterSoon();
+  dragMoved = true;
+  drawSpectrum(); drawBand();
+  e.preventDefault();
+});
+
+function endBandDrag(){
+  if (!dragEdge) return;
+  dragEdge = null;
+  pushFilter();
+  saveState();
+}
+spectrum.addEventListener('pointerup', endBandDrag);
+spectrum.addEventListener('pointercancel', endBandDrag);
+
+spectrum.addEventListener('click', e=>{
+  // после перетаскивания границы клик не должен ещё и маркер двигать
+  if (dragMoved) { dragMoved = false; return; }
+  tuneFromCanvas(spectrum, e);
+});
 
 water.addEventListener('click', e=> tuneFromCanvas(water, e));
 
@@ -1547,6 +1606,11 @@ const pushFilterSoon = () => {
   clearTimeout(filterTimer);
   filterTimer = setTimeout(pushFilter, 150);
 };
+// При старте страницы полоса ещё не задана, и отрисовка брала симметричные
+// ±1200 Гц вместо полосы текущего вида — в USB это выглядело как полоса
+// «вокруг» маркера. Задаём её сразу по режиму.
+if (typeof pushFilter === 'function') { try { pushFilter(); } catch (e) {} }
+
 ['bwLow', 'bwHigh', 'slope'].forEach(id=>{
   const el = document.getElementById(id);
   el.addEventListener('input', pushFilterSoon);
