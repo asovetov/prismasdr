@@ -49,7 +49,14 @@ pub fn config_image(hz: f64, preamp: bool) -> [u8; CONFIG_IMAGE] {
     let mut q = [0u8; CONFIG_IMAGE];
     q[0..4].copy_from_slice(&TAG);
     q[4..8].copy_from_slice(&nco_word(hz).to_le_bytes());
-    let lo = hz.round() as u64;
+    // Поправка на промежуточную частоту: приём идёт не на самой частоте
+    // настройки, а со сдвигом. Значение подбирается замером по известному
+    // сигналу (переменная окружения, по умолчанию без поправки).
+    let lo_shift: f64 = std::env::var("PRISMA_OSA_LO_SHIFT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.0);
+    let lo = (hz + lo_shift).round().max(0.0) as u64;
     q[8..12].copy_from_slice(&(lo as u32).to_le_bytes());
     q[12] = (lo >> 32) as u8;
     q[13] = 0x80; // приём
