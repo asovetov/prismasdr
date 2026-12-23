@@ -518,6 +518,7 @@ function buildStrip(list){
     return {
       id: s.id, name: s.name, canvas: cv, item: el,
       freq_min: s.freq_min, freq_max: s.freq_max, backend: s.backend,
+      min: s.freq_min, max: s.freq_max,
       spec: new Float32Array(BINS).fill(-110),
       center: s.center_hz, rate: s.rate_hz || 2400000,
       min: s.freq_min || 24e6, max: s.freq_max || 1766e6,
@@ -1107,8 +1108,11 @@ function refreshStatus(){
       gainEl.style.opacity = isOsa ? 0.4 : 1;
       gainVal.textContent = isOsa ? 'ОСА: фиксировано' : gainVal.textContent;
     }
+    // Ползунок уровня — это чувствительность отображения водопада, а не
+    // усиление прибора, поэтому у ОСА103 он остаётся рабочим. Неактивен
+    // только ползунок усиления свистка: у ОСА управляемого усиления нет.
     const lvlEl = document.getElementById('level');
-    if (lvlEl) { lvlEl.disabled = !!isOsa; lvlEl.style.opacity = isOsa ? 0.4 : 1; }
+    if (lvlEl) { lvlEl.disabled = false; lvlEl.style.opacity = 1; }
     if (typeof renderPresets === 'function') renderPresets();
     updateHeader();
     if (typeof syncUtilUi === 'function') syncUtilUi();
